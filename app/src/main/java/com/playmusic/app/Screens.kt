@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.OndemandVideo
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.NorthWest
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -80,8 +81,8 @@ fun YouTubeScreen(vm: PlayerVM) {
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { vm.search() }),
                 trailingIcon = {
-                    if (vm.query.isNotEmpty()) {
-                        IconButton(onClick = { vm.onQueryChange("") }) { Icon(Icons.Rounded.Close, "Xóa") }
+                    if (vm.query.isNotEmpty() || vm.results.isNotEmpty()) {
+                        IconButton(onClick = { vm.goHome() }) { Icon(Icons.Rounded.Close, "Xóa") }
                     }
                 },
                 shape = RoundedCornerShape(16.dp)
@@ -121,11 +122,61 @@ fun YouTubeScreen(vm: PlayerVM) {
                     }
                 }
             }
+        } else if (vm.results.isEmpty() && !vm.searching && vm.searchError == null) {
+            YouTubeHome(vm)
         } else {
             LazyColumn(Modifier.fillMaxSize()) {
                 itemsIndexed(vm.results, key = { _, r -> r.id }) { _, item -> YtRow(vm, item) }
             }
         }
+    }
+}
+
+@Composable
+private fun YouTubeHome(vm: PlayerVM) {
+    androidx.compose.runtime.LaunchedEffect(Unit) { vm.loadPopular() }
+    LazyColumn(Modifier.fillMaxSize()) {
+        if (vm.history.isNotEmpty()) {
+            item(key = "h_title") {
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("Tìm gần đây", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    androidx.compose.material3.TextButton(onClick = { vm.clearHistory() }) { Text("Xóa hết") }
+                }
+            }
+            item(key = "h_list") {
+                androidx.compose.foundation.lazy.LazyRow(
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(vm.history.size) { i ->
+                        val h = vm.history[i]
+                        androidx.compose.material3.InputChip(
+                            selected = false,
+                            onClick = { vm.pickSuggestion(h) },
+                            label = { Text(h, maxLines = 1) },
+                            leadingIcon = { Icon(Icons.Rounded.History, null, Modifier.size(18.dp)) },
+                            trailingIcon = {
+                                Icon(Icons.Rounded.Close, "Xóa", Modifier.size(18.dp).clickable { vm.removeHistory(h) })
+                            }
+                        )
+                    }
+                }
+            }
+        }
+        item(key = "p_title") {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 16.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("Nhạc Việt thịnh hành", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                IconButton(onClick = { vm.loadPopular(force = true) }, enabled = !vm.loadingPopular) {
+                    Icon(Icons.Rounded.Refresh, "Tải lại")
+                }
+            }
+        }
+        if (vm.loadingPopular && vm.popular.isEmpty()) {
+            item(key = "p_loading") { LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp)) }
+        }
+        itemsIndexed(vm.popular, key = { _, r -> "p_" + r.id }) { _, item -> YtRow(vm, item) }
     }
 }
 

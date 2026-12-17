@@ -58,6 +58,51 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     var results by mutableStateOf<List<YtItem>>(emptyList())
     var searching by mutableStateOf(false)
     var suggestions by mutableStateOf<List<String>>(emptyList())
+
+    // Trang đầu tab YouTube: lịch sử tìm kiếm và nhạc phổ biến
+    var history by mutableStateOf(loadHistory())
+    var popular by mutableStateOf<List<YtItem>>(emptyList())
+    var loadingPopular by mutableStateOf(false)
+
+    private fun loadHistory(): List<String> = try {
+        val arr = JSONArray(prefs.getString("search_history", "[]"))
+        List(arr.length()) { arr.getString(it) }
+    } catch (_: Exception) { emptyList() }
+
+    private fun pushHistory(q: String) {
+        history = (listOf(q) + history.filter { !it.equals(q, true) }).take(15)
+        prefs.edit().putString("search_history", JSONArray(history).toString()).apply()
+    }
+
+    fun removeHistory(q: String) {
+        history = history - q
+        prefs.edit().putString("search_history", JSONArray(history).toString()).apply()
+    }
+
+    fun clearHistory() {
+        history = emptyList()
+        prefs.edit().remove("search_history").apply()
+    }
+
+    fun loadPopular(force: Boolean = false) {
+        if (loadingPopular || (popular.isNotEmpty() && !force)) return
+        viewModelScope.launch {
+            loadingPopular = true
+            try {
+                popular = NewPipeSource.search("nhạc Việt thịnh hành mới nhất").take(20)
+                popular.take(2).forEach { YouTube.prefetch(ctx, it) }
+            } catch (_: Exception) {
+            } finally {
+                loadingPopular = false
+            }
+        }
+    }
+
+    fun goHome() {
+        onQueryChange("")
+        results = emptyList()
+        searchError = null
+    }
     var showSuggestions by mutableStateOf(false)
     private var suggestJob: kotlinx.coroutines.Job? = null
 
@@ -405,6 +450,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         if (q.isEmpty()) return
         suggestJob?.cancel()
         showSuggestions = false
+        if (!q.startsWith("http")) pushHistory(q)
         if (!YouTube.ready.value) {
             status = YouTube.initError.value ?: "Công cụ tải đang khởi tạo, thử lại sau vài giây"
             return
