@@ -45,7 +45,6 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
@@ -70,8 +69,7 @@ fun VideoScreen(vm: PlayerVM, item: YtItem, onClose: () -> Unit) {
         try {
             val pick = NewPipeSource.video(item)
             label = pick.label
-            val http = DefaultHttpDataSource.Factory().setUserAgent(WEB_UA).setAllowCrossProtocolRedirects(true)
-            val factory = ProgressiveMediaSource.Factory(http)
+            val factory = ProgressiveMediaSource.Factory(YtRequest.factory(ctx))
             val v = factory.createMediaSource(MediaItem.fromUri(pick.videoUrl))
             val source = if (pick.audioUrl != null)
                 MergingMediaSource(v, factory.createMediaSource(MediaItem.fromUri(pick.audioUrl)))

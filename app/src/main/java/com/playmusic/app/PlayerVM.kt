@@ -327,7 +327,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
                         YouTube.streamUrlYtdlp(ctx, item)
                     }
                 }
-                ytResolveMs = android.os.SystemClock.elapsedRealtime() - t0
+                ytResolveMs = (if (reason == null) 0L else ytResolveMs) + android.os.SystemClock.elapsedRealtime() - t0
                 loadInfo = "$ytSource · lấy link ${sec(ytResolveMs)} · đang tải đệm…"
                 controller?.apply {
                     setMediaItem(item.toMediaItem(url))

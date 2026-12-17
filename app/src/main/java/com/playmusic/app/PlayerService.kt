@@ -34,14 +34,7 @@ class PlayerService : MediaSessionService() {
             )
             .setHandleAudioBecomingNoisy(true)
             .setMediaSourceFactory(
-                androidx.media3.exoplayer.source.DefaultMediaSourceFactory(
-                    androidx.media3.datasource.DefaultDataSource.Factory(
-                        this,
-                        androidx.media3.datasource.DefaultHttpDataSource.Factory()
-                            .setUserAgent(WEB_UA)
-                            .setAllowCrossProtocolRedirects(true)
-                    )
-                )
+                androidx.media3.exoplayer.source.DefaultMediaSourceFactory(YtRequest.factory(this))
             )
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()

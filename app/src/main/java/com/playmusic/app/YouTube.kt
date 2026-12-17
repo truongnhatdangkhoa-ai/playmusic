@@ -132,23 +132,25 @@ object YouTube {
             val file = File(dir, "$safe.${pick.ext}")
             try {
                 val chunk = 4L * 1024 * 1024
+                val src = Uri.parse(pick.url)
+                val total = src.getQueryParameter("clen")?.toLongOrNull() ?: -1L
+                val headers = YtRequest.headersFor(src)
                 var start = 0L
-                var total = -1L
                 file.outputStream().use { out ->
                     while (total < 0 || start < total) {
-                        val conn = URL(pick.url).openConnection() as HttpURLConnection
+                        val end = if (total > 0) minOf(start + chunk, total) - 1 else start + chunk - 1
+                        val conn = URL(YtRequest.chunkUrl(pick.url, start, end)).openConnection() as HttpURLConnection
+                        var got = 0L
                         try {
-                            conn.setRequestProperty("User-Agent", WEB_UA)
-                            conn.setRequestProperty("Range", "bytes=$start-${start + chunk - 1}")
+                            conn.requestMethod = "POST"
+                            conn.doOutput = true
+                            headers.forEach { (k, v) -> conn.setRequestProperty(k, v) }
                             conn.connectTimeout = 15_000
                             conn.readTimeout = 30_000
+                            conn.setFixedLengthStreamingMode(YtRequest.POST_BODY.size)
+                            conn.outputStream.use { it.write(YtRequest.POST_BODY) }
                             val code = conn.responseCode
                             if (code !in 200..299) error("HTTP $code")
-                            if (total < 0) {
-                                total = conn.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull()
-                                    ?: conn.contentLengthLong.takeIf { it > 0 } ?: error("Không rõ dung lượng")
-                            }
-                            var got = 0L
                             conn.inputStream.use { input ->
                                 val buf = ByteArray(64 * 1024)
                                 while (true) {
@@ -156,15 +158,15 @@ object YouTube {
                                     if (n < 0) break
                                     out.write(buf, 0, n)
                                     got += n
-                                    onProgress(((start + got) * 100f / total).coerceAtMost(99f))
+                                    if (total > 0) onProgress(((start + got) * 100f / total).coerceAtMost(99f))
                                 }
                             }
-                            if (got == 0L) error("Không nhận được dữ liệu")
-                            start += got
-                            if (code == 200) break // máy chủ trả cả file
                         } finally {
                             conn.disconnect()
                         }
+                        if (got == 0L) { if (total < 0) break else error("Không nhận được dữ liệu") }
+                        start += got
+                        if (total < 0 && got < chunk) break // đã hết file
                     }
                 }
                 val uri = MusicSaver.save(ctx, file)
