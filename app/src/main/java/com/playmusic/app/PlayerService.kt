@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
  * Dịch vụ phát nhạc nền. ExoPlayer tự xử lý audio focus: khi có cuộc gọi đến (hoặc app khác
  * chiếm âm thanh) nhạc tự tạm dừng, và tự phát lại khi cuộc gọi kết thúc.
  */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class PlayerService : MediaSessionService() {
     private var session: MediaSession? = null
 
@@ -32,6 +33,16 @@ class PlayerService : MediaSessionService() {
                 /* handleAudioFocus = */ true
             )
             .setHandleAudioBecomingNoisy(true)
+            .setMediaSourceFactory(
+                androidx.media3.exoplayer.source.DefaultMediaSourceFactory(
+                    androidx.media3.datasource.DefaultDataSource.Factory(
+                        this,
+                        androidx.media3.datasource.DefaultHttpDataSource.Factory()
+                            .setUserAgent(WEB_UA)
+                            .setAllowCrossProtocolRedirects(true)
+                    )
+                )
+            )
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         val open = PendingIntent.getActivity(

@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.OndemandVideo
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
@@ -116,7 +117,7 @@ private fun YtRow(vm: PlayerVM, item: YtItem) {
     ) {
         AsyncImage(
             model = item.thumbnail, contentDescription = null, contentScale = ContentScale.Crop,
-            modifier = Modifier.width(104.dp).height(58.dp).clip(RoundedCornerShape(10.dp))
+            modifier = Modifier.width(96.dp).height(54.dp).clickable { vm.openVideo(item) }.clip(RoundedCornerShape(10.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant)
         )
         Spacer(Modifier.width(12.dp))
@@ -128,6 +129,9 @@ private fun YtRow(vm: PlayerVM, item: YtItem) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )
+        }
+        IconButton(onClick = { vm.openVideo(item) }) {
+            Icon(Icons.Rounded.OndemandVideo, "Xem video", tint = MaterialTheme.colorScheme.tertiary)
         }
         if (vm.loadingStream == item.id) {
             CircularProgressIndicator(Modifier.size(24.dp).padding(2.dp), strokeWidth = 2.dp)

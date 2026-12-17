@@ -60,6 +60,17 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     var searchError by mutableStateOf<String?>(null)
     val downloads = mutableStateMapOf<String, Float>() // 0..100 đang tải, -1 đã xong
     var loadingStream by mutableStateOf<String?>(null)
+    var videoItem by mutableStateOf<YtItem?>(null)
+    var videoPosition = 0L
+    private val ytItems = HashMap<String, YtItem>()
+    private val ytFallbackTried = HashSet<String>()
+
+    fun openVideo(item: YtItem) {
+        controller?.pause()
+        if (videoItem?.id != item.id) videoPosition = 0L
+        videoItem = item
+    }
+    fun closeVideo() { videoItem = null }
 
     // Thông báo và cập nhật
     var status by mutableStateOf<String?>(null)
@@ -78,6 +89,30 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
             c.shuffleModeEnabled = prefs.getBoolean("shuffle", false)
             c.repeatMode = prefs.getInt("repeat", Player.REPEAT_MODE_OFF)
             c.addListener(object : Player.Listener {
+                override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                    val id = c.currentMediaItem?.mediaId?.removePrefix("yt:") ?: return
+                    val item = ytItems[id] ?: return
+                    if (!ytFallbackTried.add(id)) {
+                        status = "Không phát được bài này: ${error.errorCodeName}"
+                        return
+                    }
+                    // Luồng lấy bằng NewPipe bị từ chối: lấy lại bằng yt-dlp
+                    viewModelScope.launch {
+                        loadingStream = id
+                        try {
+                            NewPipeSource.forget(id)
+                            val url = YouTube.streamUrlYtdlp(ctx, item)
+                            c.setMediaItem(item.toMediaItem(url))
+                            c.prepare()
+                            c.play()
+                        } catch (e: Exception) {
+                            status = "Không phát được: ${e.message?.take(120)}"
+                        } finally {
+                            loadingStream = null
+                        }
+                    }
+                }
+
                 override fun onEvents(player: Player, events: Player.Events) {
                     sync(events.contains(Player.EVENT_TIMELINE_CHANGED))
                     if (events.contains(Player.EVENT_TIMELINE_CHANGED)) saveQueue()
@@ -241,6 +276,8 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         if (controller == null) return
         viewModelScope.launch {
             loadingStream = item.id
+            ytItems[item.id] = item
+            ytFallbackTried.remove(item.id)
             try {
                 val url = YouTube.streamUrl(ctx, item)
                 controller?.apply {

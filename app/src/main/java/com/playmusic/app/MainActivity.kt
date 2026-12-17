@@ -153,6 +153,7 @@ fun AppRoot(vm: PlayerVM) {
             BackHandler { showNow = false }
             NowPlayingScreen(vm) { showNow = false }
         }
+        vm.videoItem?.let { v -> VideoScreen(vm, v) { vm.closeVideo() } }
     }
 
     vm.update?.let { info ->

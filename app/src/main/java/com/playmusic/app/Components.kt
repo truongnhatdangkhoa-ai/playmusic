@@ -54,7 +54,12 @@ object ArtCache {
         } finally {
             try { retriever?.release() } catch (_: Exception) {}
         }
-        if (result != null) cache.put(key, result) else synchronized(missing) { missing.add(key) }
+        if (result == null) {
+            MusicSaver.artFile(ctx, uri)?.let { f ->
+                result = BitmapFactory.decodeFile(f.absolutePath)?.asImageBitmap()
+            }
+        }
+        if (result != null) cache.put(key, result!!) else synchronized(missing) { missing.add(key) }
         result
     }
 }

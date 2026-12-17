@@ -1,0 +1,145 @@
+package com.playmusic.app
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.schabi.newpipe.extractor.MediaFormat
+import org.schabi.newpipe.extractor.NewPipe
+import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.downloader.Downloader
+import org.schabi.newpipe.extractor.downloader.Request
+import org.schabi.newpipe.extractor.downloader.Response
+import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
+import org.schabi.newpipe.extractor.localization.ContentCountry
+import org.schabi.newpipe.extractor.localization.Localization
+import org.schabi.newpipe.extractor.search.SearchInfo
+import org.schabi.newpipe.extractor.stream.AudioStream
+import org.schabi.newpipe.extractor.stream.DeliveryMethod
+import org.schabi.newpipe.extractor.stream.StreamInfo
+import org.schabi.newpipe.extractor.stream.StreamInfoItem
+import org.schabi.newpipe.extractor.stream.VideoStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
+
+const val WEB_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0"
+
+/** Kết nối mạng cho NewPipeExtractor. */
+private class NpDownloader : Downloader() {
+    override fun execute(request: Request): Response {
+        val conn = URL(request.url()).openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = request.httpMethod()
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 20_000
+            conn.instanceFollowRedirects = true
+            conn.setRequestProperty("User-Agent", WEB_UA)
+            request.headers().forEach { (k, vs) ->
+                if (!k.equals("Accept-Encoding", true)) vs.forEach { conn.addRequestProperty(k, it) }
+            }
+            request.dataToSend()?.let { data ->
+                conn.doOutput = true
+                conn.outputStream.use { it.write(data) }
+            }
+            val code = conn.responseCode
+            if (code == 429) throw ReCaptchaException("reCaptcha Challenge requested", request.url())
+            val stream = if (code >= 400) conn.errorStream else conn.inputStream
+            val body = stream?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
+            val headers = conn.headerFields.filterKeys { it != null }
+            return Response(code, conn.responseMessage, headers, body, conn.url.toString())
+        } finally {
+            conn.disconnect()
+        }
+    }
+}
+
+data class AudioPick(val url: String, val ext: String)
+data class VideoPick(val videoUrl: String, val audioUrl: String?, val label: String)
+
+/** Tìm kiếm và lấy luồng YouTube bằng NewPipeExtractor (chạy trong app, không cần Python). */
+object NewPipeSource {
+    @Volatile private var inited = false
+
+    private fun ensureInit() {
+        if (inited) return
+        synchronized(this) {
+            if (!inited) {
+                NewPipe.init(NpDownloader(), Localization("vi", "VN"), ContentCountry("VN"))
+                inited = true
+            }
+        }
+    }
+
+    private val yt get() = ServiceList.YouTube
+
+    fun idOf(url: String): String? = try { yt.streamLHFactory.getId(url) } catch (_: Exception) { null }
+
+    private fun toItem(id: String, title: String, channel: String?, durationSec: Long): YtItem = YtItem(
+        id = id,
+        title = title.ifBlank { "Không tên" },
+        channel = channel?.ifBlank { null } ?: "YouTube",
+        durationSec = durationSec.coerceAtLeast(0),
+        thumbnail = "https://i.ytimg.com/vi/$id/mqdefault.jpg",
+        url = "https://www.youtube.com/watch?v=$id",
+    )
+
+    suspend fun search(input: String): List<YtItem> = withContext(Dispatchers.IO) {
+        ensureInit()
+        val q = input.trim()
+        if (q.startsWith("http://") || q.startsWith("https://")) {
+            val info = info(q)
+            return@withContext listOf(toItem(info.id, info.name, info.uploaderName, info.duration))
+        }
+        val handler = yt.searchQHFactory.fromQuery(q, listOf("videos"), "")
+        val result = SearchInfo.getInfo(yt, handler)
+        result.relatedItems.filterIsInstance<StreamInfoItem>().mapNotNull { s ->
+            val id = idOf(s.url) ?: return@mapNotNull null
+            toItem(id, s.name, s.uploaderName, s.duration)
+        }
+    }
+
+    // StreamInfo giữ 3 giờ (link YouTube hết hạn sau khoảng 6 giờ)
+    private class Cached(val info: StreamInfo, val at: Long)
+    private val cache = ConcurrentHashMap<String, Cached>()
+
+    private fun info(url: String): StreamInfo {
+        ensureInit()
+        val id = idOf(url) ?: url
+        cache[id]?.takeIf { System.currentTimeMillis() - it.at < 3 * 3600_000L }?.let { return it.info }
+        val info = StreamInfo.getInfo(yt, url)
+        cache[id] = Cached(info, System.currentTimeMillis())
+        return info
+    }
+
+    fun forget(id: String) { cache.remove(id) }
+
+    private fun bestAudio(info: StreamInfo): AudioStream? {
+        val prog = info.audioStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+        return prog.filter { it.format == MediaFormat.M4A }.maxByOrNull { it.averageBitrate }
+            ?: prog.maxByOrNull { it.averageBitrate }
+    }
+
+    suspend fun audio(item: YtItem): AudioPick = withContext(Dispatchers.IO) {
+        val a = bestAudio(info(item.url)) ?: error("Không có luồng âm thanh")
+        AudioPick(a.content, if (a.format == MediaFormat.M4A) "m4a" else (a.format?.suffix ?: "webm"))
+    }
+
+    suspend fun prefetch(item: YtItem) {
+        try { withContext(Dispatchers.IO) { info(item.url) } } catch (_: Exception) {}
+    }
+
+    private fun height(v: VideoStream): Int = v.resolution.takeWhile { it.isDigit() }.toIntOrNull() ?: 0
+
+    /** Video tối đa 720p (MP4) ghép với âm thanh; không có thì dùng luồng có sẵn tiếng. */
+    suspend fun video(item: YtItem): VideoPick = withContext(Dispatchers.IO) {
+        val info = info(item.url)
+        val audio = bestAudio(info)
+        val vOnly = info.videoOnlyStreams.filter {
+            it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP &&
+                it.format == MediaFormat.MPEG_4 && height(it) in 1..720
+        }.maxByOrNull { height(it) }
+        if (vOnly != null && audio != null) return@withContext VideoPick(vOnly.content, audio.content, vOnly.resolution)
+        val muxed = info.videoStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+            .maxByOrNull { height(it) } ?: error("Không có luồng video")
+        VideoPick(muxed.content, null, muxed.resolution)
+    }
+}

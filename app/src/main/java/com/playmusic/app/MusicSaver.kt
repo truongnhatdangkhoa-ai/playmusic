@@ -47,4 +47,21 @@ object MusicSaver {
         MediaScannerConnection.scanFile(ctx, arrayOf(dest.absolutePath), null, null)
         return Uri.fromFile(dest)
     }
+
+    /** File tải thẳng không có thẻ tên nghệ sĩ và ảnh bìa: lưu riêng theo mã bài trong MediaStore. */
+    fun saveExtras(ctx: Context, uri: Uri, item: YtItem) {
+        val key = uri.lastPathSegment ?: return
+        ctx.getSharedPreferences("playmusic", Context.MODE_PRIVATE).edit()
+            .putString("artist_$key", item.channel).apply()
+        try {
+            val dir = File(ctx.filesDir, "art").apply { mkdirs() }
+            val conn = java.net.URL("https://i.ytimg.com/vi/${item.id}/hqdefault.jpg").openConnection()
+            conn.connectTimeout = 10_000
+            conn.readTimeout = 15_000
+            conn.getInputStream().use { input -> File(dir, "$key.jpg").outputStream().use { input.copyTo(it) } }
+        } catch (_: Exception) {}
+    }
+
+    fun artFile(ctx: Context, uri: Uri): File? =
+        uri.lastPathSegment?.let { File(ctx.filesDir, "art/$it.jpg") }?.takeIf { it.exists() }
 }

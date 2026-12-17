@@ -21,6 +21,7 @@ object LocalLibrary {
             MediaStore.Audio.Media.DATA,
         )
         val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} > 10000"
+        val prefs = ctx.getSharedPreferences("playmusic", Context.MODE_PRIVATE)
         val songs = ArrayList<Song>()
         try {
             ctx.contentResolver.query(
@@ -36,7 +37,8 @@ object LocalLibrary {
                 val iData = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
                 while (c.moveToNext()) {
                     val id = c.getLong(iId)
-                    val artist = c.getString(iArtist)?.takeIf { it != "<unknown>" } ?: "Không rõ nghệ sĩ"
+                    val artist = c.getString(iArtist)?.takeIf { it != "<unknown>" }
+                        ?: prefs.getString("artist_$id", null) ?: "Không rõ nghệ sĩ"
                     val path = c.getString(iData) ?: ""
                     songs += Song(
                         mediaId = "local:$id",

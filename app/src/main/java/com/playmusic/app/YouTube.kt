@@ -10,6 +10,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 
 /** Bọc yt-dlp (youtubedl-android): tìm kiếm, lấy luồng nghe thử, tải âm thanh. */
 object YouTube {
@@ -37,7 +39,14 @@ object YouTube {
         return this
     }
 
-    suspend fun search(ctx: Context, input: String): List<YtItem> = withContext(Dispatchers.IO) {
+    suspend fun search(ctx: Context, input: String): List<YtItem> =
+        try {
+            NewPipeSource.search(input).ifEmpty { searchYtdlp(ctx, input) }
+        } catch (e: Exception) {
+            searchYtdlp(ctx, input)
+        }
+
+    private suspend fun searchYtdlp(ctx: Context, input: String): List<YtItem> = withContext(Dispatchers.IO) {
         val q = input.trim()
         val isUrl = q.startsWith("http://") || q.startsWith("https://")
         val req = YoutubeDLRequest(if (isUrl) q else "ytsearch15:$q").common(ctx)
@@ -84,12 +93,18 @@ object YouTube {
     }
 
     /** Chuẩn bị sẵn (gọi ngầm sau khi tìm kiếm), lỗi thì bỏ qua. */
-    suspend fun prefetch(ctx: Context, item: YtItem) {
-        try { resolve(ctx, item) } catch (_: Exception) {}
-    }
+    suspend fun prefetch(ctx: Context, item: YtItem) = NewPipeSource.prefetch(item)
 
     /** Lấy địa chỉ luồng âm thanh để nghe thử (không lưu). */
-    suspend fun streamUrl(ctx: Context, item: YtItem): String = retryAfterUpdate(ctx) {
+    suspend fun streamUrl(ctx: Context, item: YtItem): String =
+        try {
+            NewPipeSource.audio(item).url
+        } catch (e: Exception) {
+            streamUrlYtdlp(ctx, item)
+        }
+
+    /** Dự phòng bằng yt-dlp (chậm hơn) khi NewPipe lỗi hoặc link bị từ chối khi phát. */
+    suspend fun streamUrlYtdlp(ctx: Context, item: YtItem): String = retryAfterUpdate(ctx) {
         try {
             resolve(ctx, item).url
         } catch (e: Exception) {
@@ -100,6 +115,68 @@ object YouTube {
 
     /** Tải âm thanh về M4A, lưu vào Music/PlayMusic. onProgress nhận 0..100. */
     suspend fun download(ctx: Context, item: YtItem, onProgress: (Float) -> Unit): Uri =
+        try {
+            downloadDirect(ctx, item, onProgress)
+        } catch (e: Exception) {
+            NewPipeSource.forget(item.id)
+            onProgress(0f)
+            downloadYtdlp(ctx, item, onProgress)
+        }
+
+    /** Tải thẳng luồng âm thanh theo từng khúc (nhanh, không cần Python). */
+    private suspend fun downloadDirect(ctx: Context, item: YtItem, onProgress: (Float) -> Unit): Uri =
+        withContext(Dispatchers.IO) {
+            val pick = NewPipeSource.audio(item)
+            val dir = File(ctx.cacheDir, "dl/${item.id}").apply { deleteRecursively(); mkdirs() }
+            val safe = item.title.replace(Regex("[\\\\/:*?\"<>|]"), " ").trim().take(100).ifBlank { item.id }
+            val file = File(dir, "$safe.${pick.ext}")
+            try {
+                val chunk = 4L * 1024 * 1024
+                var start = 0L
+                var total = -1L
+                file.outputStream().use { out ->
+                    while (total < 0 || start < total) {
+                        val conn = URL(pick.url).openConnection() as HttpURLConnection
+                        try {
+                            conn.setRequestProperty("User-Agent", WEB_UA)
+                            conn.setRequestProperty("Range", "bytes=$start-${start + chunk - 1}")
+                            conn.connectTimeout = 15_000
+                            conn.readTimeout = 30_000
+                            val code = conn.responseCode
+                            if (code !in 200..299) error("HTTP $code")
+                            if (total < 0) {
+                                total = conn.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull()
+                                    ?: conn.contentLengthLong.takeIf { it > 0 } ?: error("Không rõ dung lượng")
+                            }
+                            var got = 0L
+                            conn.inputStream.use { input ->
+                                val buf = ByteArray(64 * 1024)
+                                while (true) {
+                                    val n = input.read(buf)
+                                    if (n < 0) break
+                                    out.write(buf, 0, n)
+                                    got += n
+                                    onProgress(((start + got) * 100f / total).coerceAtMost(99f))
+                                }
+                            }
+                            if (got == 0L) error("Không nhận được dữ liệu")
+                            start += got
+                            if (code == 200) break // máy chủ trả cả file
+                        } finally {
+                            conn.disconnect()
+                        }
+                    }
+                }
+                val uri = MusicSaver.save(ctx, file)
+                MusicSaver.saveExtras(ctx, uri, item)
+                onProgress(100f)
+                uri
+            } finally {
+                dir.deleteRecursively()
+            }
+        }
+
+    private suspend fun downloadYtdlp(ctx: Context, item: YtItem, onProgress: (Float) -> Unit): Uri =
         retryAfterUpdate(ctx) {
             try {
                 downloadOnce(ctx, item, resolve(ctx, item), onProgress)
