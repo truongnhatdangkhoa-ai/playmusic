@@ -1,6 +1,8 @@
 package com.playmusic.app
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -65,32 +67,44 @@ import androidx.media3.common.Player
 fun MiniPlayer(vm: PlayerVM, onOpen: () -> Unit) {
     val item = vm.current ?: return
     val md = item.mediaMetadata
+    val cs = MaterialTheme.colorScheme
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .shadow(10.dp, RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(22.dp))
+            .background(cs.surfaceVariant)
+            .border(1.dp, Brush.linearGradient(listOf(Orange.copy(alpha = 0.7f), Purple.copy(alpha = 0.5f), Cyan.copy(alpha = 0.7f))), RoundedCornerShape(22.dp))
             .clickable(onClick = onOpen)
     ) {
-        Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            SongArt(item.localConfiguration?.uri, md.artworkUri, Modifier.size(44.dp), 10.dp)
-            Spacer(Modifier.width(10.dp))
+        Row(Modifier.padding(start = 10.dp, end = 6.dp, top = 10.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            SongArt(item.localConfiguration?.uri, md.artworkUri, Modifier.size(54.dp), 12.dp)
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(md.title?.toString() ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                Text(md.title?.toString() ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = cs.onSurface, style = MaterialTheme.typography.titleSmall)
                 Text(md.artist?.toString() ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
-            IconButton(onClick = { vm.togglePlay() }) {
-                Icon(if (vm.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Phát/Tạm dừng", tint = MaterialTheme.colorScheme.primary)
+            IconButton(onClick = { vm.previous() }, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Rounded.SkipPrevious, "Bài trước", Modifier.size(32.dp), tint = cs.onSurface)
             }
-            IconButton(onClick = { vm.next() }) { Icon(Icons.Rounded.SkipNext, "Bài kế") }
+            IconButton(
+                onClick = { vm.togglePlay() },
+                modifier = Modifier.size(50.dp).clip(CircleShape).background(WarmBrush)
+            ) {
+                Icon(if (vm.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Phát/Tạm dừng", Modifier.size(32.dp), tint = Color.Black)
+            }
+            IconButton(onClick = { vm.next() }, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Rounded.SkipNext, "Bài kế", Modifier.size(32.dp), tint = cs.onSurface)
+            }
         }
         LinearProgressIndicator(
             progress = { if (vm.durationMs > 0) (vm.positionMs.toFloat() / vm.durationMs).coerceIn(0f, 1f) else 0f },
-            modifier = Modifier.fillMaxWidth().height(2.dp),
-            color = MaterialTheme.colorScheme.primary,
-            trackColor = Color.Transparent,
+            modifier = Modifier.fillMaxWidth().height(3.dp),
+            color = cs.primary,
+            trackColor = cs.outline.copy(alpha = 0.3f),
         )
     }
 }
@@ -112,16 +126,17 @@ fun NowPlayingScreen(vm: PlayerVM, onClose: () -> Unit) {
     Column(
         Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF241A4A), Color(0xFF0A0C18))))
+                    .background(MaterialTheme.colorScheme.background)
+            .background(Brush.verticalGradient(listOf(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.30f), MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.background)))
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onClose) { Icon(Icons.Rounded.KeyboardArrowDown, "Đóng", Modifier.size(32.dp)) }
+            IconButton(onClick = onClose, modifier = Modifier.size(52.dp)) { Icon(Icons.Rounded.KeyboardArrowDown, "Đóng", Modifier.size(36.dp)) }
             Text("Đang phát", Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
-            IconButton(onClick = { showQueue = true }) { Icon(Icons.Rounded.QueueMusic, "Hàng đợi") }
+            IconButton(onClick = { showQueue = true }, modifier = Modifier.size(52.dp)) { Icon(Icons.Rounded.QueueMusic, "Hàng đợi", Modifier.size(30.dp)) }
         }
         Spacer(Modifier.weight(0.4f))
         SongArt(item?.localConfiguration?.uri, md?.artworkUri, Modifier.fillMaxWidth(0.86f).aspectRatio1(), 28.dp)
@@ -139,7 +154,7 @@ fun NowPlayingScreen(vm: PlayerVM, onClose: () -> Unit) {
             value = drag ?: (vm.positionMs.toFloat() / dur).coerceIn(0f, 1f),
             onValueChange = { drag = it },
             onValueChangeFinished = { drag?.let { vm.seekTo((it * dur).toLong()) }; drag = null },
-            colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = MaterialTheme.colorScheme.primary)
+            colors = SliderDefaults.colors(thumbColor = MaterialTheme.colorScheme.primary, activeTrackColor = MaterialTheme.colorScheme.primary)
         )
         Row(Modifier.fillMaxWidth()) {
             Text(formatTime(((drag ?: 0f) * dur).toLong().takeIf { drag != null } ?: vm.positionMs),
@@ -149,22 +164,22 @@ fun NowPlayingScreen(vm: PlayerVM, onClose: () -> Unit) {
         }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { vm.toggleShuffle() }) {
-                Icon(Icons.Rounded.Shuffle, "Ngẫu nhiên", Modifier.size(26.dp),
+            IconButton(onClick = { vm.toggleShuffle() }, modifier = Modifier.size(56.dp)) {
+                Icon(Icons.Rounded.Shuffle, "Ngẫu nhiên", Modifier.size(30.dp),
                     tint = if (vm.shuffle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            IconButton(onClick = { vm.previous() }) { Icon(Icons.Rounded.SkipPrevious, "Bài trước", Modifier.size(38.dp)) }
+            IconButton(onClick = { vm.previous() }, modifier = Modifier.size(64.dp)) { Icon(Icons.Rounded.SkipPrevious, "Bài trước", Modifier.size(46.dp)) }
             IconButton(
                 onClick = { vm.togglePlay() },
-                modifier = Modifier.size(72.dp).clip(CircleShape).background(WarmBrush)
+                modifier = Modifier.size(84.dp).clip(CircleShape).background(WarmBrush)
             ) {
-                Icon(if (vm.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Phát/Tạm dừng", Modifier.size(40.dp), tint = Color.Black)
+                Icon(if (vm.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Phát/Tạm dừng", Modifier.size(48.dp), tint = Color.Black)
             }
-            IconButton(onClick = { vm.next() }) { Icon(Icons.Rounded.SkipNext, "Bài kế", Modifier.size(38.dp)) }
-            IconButton(onClick = { vm.cycleRepeat() }) {
+            IconButton(onClick = { vm.next() }, modifier = Modifier.size(64.dp)) { Icon(Icons.Rounded.SkipNext, "Bài kế", Modifier.size(46.dp)) }
+            IconButton(onClick = { vm.cycleRepeat() }, modifier = Modifier.size(56.dp)) {
                 Icon(
                     if (vm.repeat == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                    "Lặp lại", Modifier.size(26.dp),
+                    "Lặp lại", Modifier.size(30.dp),
                     tint = if (vm.repeat != Player.REPEAT_MODE_OFF) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }

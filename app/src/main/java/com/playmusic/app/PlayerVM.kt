@@ -45,6 +45,11 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     var repeat by mutableIntStateOf(Player.REPEAT_MODE_OFF)
     var queue by mutableStateOf<List<MediaItem>>(emptyList())
 
+    // Giao diện: 0 theo hệ thống, 1 tối, 2 sáng
+    var themeMode by mutableIntStateOf(prefs.getInt("theme", 1))
+        private set
+    fun updateTheme(mode: Int) { themeMode = mode; prefs.edit().putInt("theme", mode).apply() }
+
     // Playlist riêng
     var playlists by mutableStateOf<List<Playlist>>(emptyList())
 

@@ -53,11 +53,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-        )
-        setContent { PlayMusicTheme { AppRoot(vm) } }
+        setContent {
+            val dark = when (vm.themeMode) {
+                1 -> true
+                2 -> false
+                else -> androidx.compose.foundation.isSystemInDarkTheme()
+            }
+            LaunchedEffect(dark) {
+                val t = android.graphics.Color.TRANSPARENT
+                val style = if (dark) SystemBarStyle.dark(t) else SystemBarStyle.light(t, t)
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+            }
+            PlayMusicTheme(dark) { AppRoot(vm) }
+        }
     }
 }
 
@@ -103,14 +111,14 @@ fun AppRoot(vm: PlayerVM) {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(MaterialThemeBg)) {
+    Box(Modifier.fillMaxSize().background(androidx.compose.material3.MaterialTheme.colorScheme.background)) {
         Scaffold(
             containerColor = Color.Transparent,
             snackbarHost = { SnackbarHost(snack) },
             bottomBar = {
                 Column {
                     MiniPlayer(vm) { showNow = true }
-                    NavigationBar(containerColor = Panel) {
+                    NavigationBar(containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surface) {
                         val items = listOf(
                             Triple("Thư viện", Icons.Rounded.LibraryMusic, 0),
                             Triple("YouTube", Icons.Rounded.Search, 1),
@@ -124,6 +132,7 @@ fun AppRoot(vm: PlayerVM) {
                                 label = { Text(label) },
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = Color.Black,
+                                    selectedTextColor = androidx.compose.material3.MaterialTheme.colorScheme.primary,
                                     indicatorColor = Orange,
                                 )
                             )
@@ -166,4 +175,3 @@ fun AppRoot(vm: PlayerVM) {
     }
 }
 
-private val MaterialThemeBg = Bg

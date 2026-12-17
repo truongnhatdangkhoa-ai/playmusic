@@ -163,6 +163,13 @@ fun SettingsScreen(vm: PlayerVM) {
                 Text("Phiên bản ${BuildConfig.VERSION_NAME}", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        SettingCard("Giao diện", "Chọn màn hình tối hoặc sáng.") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Tối" to 1, "Sáng" to 2, "Theo máy" to 0).forEach { (label, mode) ->
+                    FilterChip(selected = vm.themeMode == mode, onClick = { vm.updateTheme(mode) }, label = { Text(label) })
+                }
+            }
+        }
         SettingCard("Cập nhật ứng dụng", "App kiểm tra bản mới trên GitHub mỗi lần mở. Bấm để kiểm tra ngay.") {
             Button(onClick = { vm.checkUpdate(silent = false) }, enabled = !vm.checkingUpdate) {
                 Icon(Icons.Rounded.SystemUpdate, null)
