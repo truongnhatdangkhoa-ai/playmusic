@@ -1,14 +1,14 @@
 package com.playmusic.app
 
+import android.app.DownloadManager
 import android.content.Context
+import android.os.Environment
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
-import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -42,36 +42,63 @@ object Updater {
         }
     }
 
-    suspend fun download(ctx: Context, info: UpdateInfo, onProgress: (Float) -> Unit): File =
-        withContext(Dispatchers.IO) {
-            val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
-            val file = File(dir, "PlayMusic-${info.version}.apk")
-            val conn = URL(info.apkUrl).openConnection() as HttpURLConnection
-            try {
-                conn.connectTimeout = 15_000
-                conn.readTimeout = 30_000
-                val total = conn.contentLengthLong
-                conn.inputStream.use { input ->
-                    file.outputStream().use { out ->
-                        val buf = ByteArray(64 * 1024)
-                        var done = 0L
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            out.write(buf, 0, n)
-                            done += n
-                            if (total > 0) onProgress(done.toFloat() / total)
-                        }
-                    }
-                }
-            } finally {
-                conn.disconnect()
-            }
-            file
-        }
+    // ---- Tải ngầm bằng trình tải của hệ thống (vẫn chạy khi thoát app) ----
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("playmusic", Context.MODE_PRIVATE)
+    private fun dm(ctx: Context) = ctx.getSystemService(DownloadManager::class.java)
 
-    /** Trả về false nếu cần người dùng bật "cho phép cài ứng dụng từ nguồn này" trước. */
-    fun install(ctx: Context, apk: File): Boolean {
+    data class BgState(val version: String, val progress: Float?, val done: Boolean, val failed: Boolean)
+
+    fun startBackground(ctx: Context, info: UpdateInfo) {
+        val p = prefs(ctx)
+        // đã tải xong đúng bản này thì không tải lại
+        if (p.getString("upd_ver", null) == info.version && state(ctx)?.done == true) return
+        p.getLong("upd_id", -1L).takeIf { it >= 0 }?.let { try { dm(ctx).remove(it) } catch (_: Exception) {} }
+        val req = DownloadManager.Request(Uri.parse(info.apkUrl))
+            .setTitle("PlayMusic ${info.version}")
+            .setDescription("Đang tải bản cập nhật")
+            .setMimeType("application/vnd.android.package-archive")
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
+            .setDestinationInExternalFilesDir(ctx, Environment.DIRECTORY_DOWNLOADS, "PlayMusic-${info.version}.apk")
+            .setAllowedOverMetered(true)
+            .setAllowedOverRoaming(true)
+        val id = dm(ctx).enqueue(req)
+        p.edit().putLong("upd_id", id).putString("upd_ver", info.version).putInt("upd_code", info.code).apply()
+    }
+
+    /** Trạng thái bản cập nhật đang/đã tải ngầm; null nếu không có hoặc đã cài rồi. */
+    fun state(ctx: Context): BgState? {
+        val p = prefs(ctx)
+        val id = p.getLong("upd_id", -1L)
+        if (id < 0) return null
+        if (p.getInt("upd_code", 0) <= BuildConfig.VERSION_CODE) { clear(ctx); return null }
+        val ver = p.getString("upd_ver", "") ?: ""
+        dm(ctx).query(DownloadManager.Query().setFilterById(id))?.use { c ->
+            if (!c.moveToFirst()) { clear(ctx); return null }
+            val status = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+            val done = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+            val total = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+            return BgState(
+                version = ver,
+                progress = if (total > 0) done.toFloat() / total else null,
+                done = status == DownloadManager.STATUS_SUCCESSFUL,
+                failed = status == DownloadManager.STATUS_FAILED,
+            )
+        }
+        return null
+    }
+
+    fun clear(ctx: Context) {
+        val p = prefs(ctx)
+        p.getLong("upd_id", -1L).takeIf { it >= 0 }?.let { try { dm(ctx).remove(it) } catch (_: Exception) {} }
+        p.edit().remove("upd_id").remove("upd_ver").remove("upd_code").apply()
+    }
+
+    fun isOurDownload(ctx: Context, id: Long) = prefs(ctx).getLong("upd_id", -1L) == id
+
+    /** Mở trình cài đặt cho bản đã tải ngầm. Trả về false nếu cần bật quyền cài trước. */
+    fun installDownloaded(ctx: Context): Boolean {
+        val id = prefs(ctx).getLong("upd_id", -1L)
+        if (id < 0) return false
         if (!ctx.packageManager.canRequestPackageInstalls()) {
             ctx.startActivity(
                 Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}"))
@@ -79,7 +106,7 @@ object Updater {
             )
             return false
         }
-        val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", apk)
+        val uri = dm(ctx).getUriForDownloadedFile(id) ?: return false
         ctx.startActivity(
             Intent(Intent.ACTION_VIEW)
                 .setDataAndType(uri, "application/vnd.android.package-archive")

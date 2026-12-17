@@ -161,6 +161,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
                     durationMs = it.duration.coerceAtLeast(0L)
                 }
                 if (++ticks % 10 == 0 && isPlaying) savePosition()
+                if (ticks % 2 == 0) refreshBgUpdate()
                 delay(500)
             }
         }
@@ -516,7 +517,11 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
             checkingUpdate = true
             try {
                 val info = Updater.check()
-                if (info != null) update = info
+                val bg = Updater.state(ctx)
+                if (info != null && bg?.version == info.version) {
+                    refreshBgUpdate()
+                    if (!silent) status = if (bg.done) "Bản ${info.version} đã tải xong" else "Bản ${info.version} đang tải ngầm"
+                } else if (info != null) update = info
                 else if (!silent) status = "Bạn đang dùng bản mới nhất (${BuildConfig.VERSION_NAME})"
             } catch (e: Exception) {
                 if (!silent) status = "Không kiểm tra được cập nhật: ${e.message?.take(100)}"
@@ -525,22 +530,39 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun installUpdate(info: UpdateInfo) {
-        viewModelScope.launch {
-            try {
-                updateProgress = 0f
-                val file = Updater.download(ctx, info) { updateProgress = it }
-                updateProgress = null
-                if (!Updater.install(ctx, file)) {
-                    status = "Hãy bật \"Cho phép cài từ nguồn này\" rồi bấm Cập nhật lại"
-                } else {
-                    update = null
-                }
-            } catch (e: Exception) {
-                updateProgress = null
-                status = "Tải bản cập nhật thất bại: ${e.message?.take(100)}"
-            }
+    /** Bản cập nhật đang tải ngầm hoặc đã tải xong */
+    var bgUpdate by mutableStateOf<Updater.BgState?>(null)
+    var askInstall by mutableStateOf(false)
+    private var announcedDone: String? = null
+
+    fun refreshBgUpdate() {
+        val st = try { Updater.state(ctx) } catch (_: Exception) { null }
+        bgUpdate = st
+        if (st?.done == true && announcedDone != st.version) {
+            announcedDone = st.version
+            askInstall = true
         }
+        if (st?.failed == true) {
+            status = "Tải bản cập nhật thất bại, thử lại trong Cài đặt"
+            Updater.clear(ctx)
+            bgUpdate = null
+        }
+    }
+
+    fun installUpdate(info: UpdateInfo) {
+        try {
+            Updater.startBackground(ctx, info)
+            update = null
+            status = "Đang tải bản ${info.version} ngầm. Bạn cứ dùng app hoặc thoát ra, tải xong sẽ có thông báo."
+            refreshBgUpdate()
+        } catch (e: Exception) {
+            status = "Không bắt đầu tải được: ${e.message?.take(100)}"
+        }
+    }
+
+    fun installDownloaded() {
+        askInstall = false
+        if (!Updater.installDownloaded(ctx)) status = "Hãy bật \"Cho phép cài từ nguồn này\" rồi bấm Cài đặt lại"
     }
 
     fun dismissUpdate() { update = null }

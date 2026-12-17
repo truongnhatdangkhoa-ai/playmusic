@@ -195,7 +195,23 @@ fun SettingsScreen(vm: PlayerVM) {
                 }
             }
         }
-        SettingCard("Cập nhật ứng dụng", "App kiểm tra bản mới trên GitHub mỗi lần mở. Bấm để kiểm tra ngay.") {
+        SettingCard("Cập nhật ứng dụng", "App kiểm tra bản mới trên GitHub mỗi lần mở. Bản mới tải ngầm, bạn vẫn dùng app bình thường.") {
+            vm.bgUpdate?.let { st ->
+                if (st.done) {
+                    Button(onClick = { vm.installDownloaded() }) {
+                        Icon(Icons.Rounded.SystemUpdate, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Cài đặt bản ${st.version}")
+                    }
+                } else {
+                    Text("Đang tải bản ${st.version}" + (st.progress?.let { " · ${(it * 100).toInt()}%" } ?: "…"),
+                        color = MaterialTheme.colorScheme.secondary)
+                    LinearProgressIndicator(
+                        progress = { st.progress ?: 0f },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
             Button(onClick = { vm.checkUpdate(silent = false) }, enabled = !vm.checkingUpdate) {
                 Icon(Icons.Rounded.SystemUpdate, null)
                 Spacer(Modifier.width(8.dp))

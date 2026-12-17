@@ -51,8 +51,21 @@ import androidx.core.content.ContextCompat
 class MainActivity : ComponentActivity() {
     private val vm: PlayerVM by viewModels()
 
+    private fun handleIntent(i: android.content.Intent?) {
+        if (i?.getBooleanExtra("install_update", false) == true) {
+            i.removeExtra("install_update")
+            vm.installDownloaded()
+        }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleIntent(intent)
         setContent {
             val dark = when (vm.themeMode) {
                 1 -> true
@@ -160,21 +173,25 @@ fun AppRoot(vm: PlayerVM) {
 
     vm.update?.let { info ->
         AlertDialog(
-            onDismissRequest = { if (vm.updateProgress == null) vm.dismissUpdate() },
+            onDismissRequest = { vm.dismissUpdate() },
             title = { Text("Có bản mới ${info.version}") },
             text = {
-                Column {
-                    Text("Bấm Cập nhật để tải và cài đè lên bản hiện tại (${BuildConfig.VERSION_NAME}). Nhạc và bài đã tải được giữ nguyên.")
-                    vm.updateProgress?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) }
-                }
+                Text("Bản cập nhật sẽ tải ngầm: bạn vẫn dùng app hoặc thoát ra bình thường, tiến độ hiện trên thanh thông báo. Tải xong sẽ có thông báo chạm để cài. Nhạc, playlist và bài đã tải được giữ nguyên.")
             },
-            confirmButton = {
-                TextButton(onClick = { vm.installUpdate(info) }, enabled = vm.updateProgress == null) { Text("Cập nhật") }
-            },
-            dismissButton = {
-                TextButton(onClick = { vm.dismissUpdate() }, enabled = vm.updateProgress == null) { Text("Để sau") }
-            }
+            confirmButton = { TextButton(onClick = { vm.installUpdate(info) }) { Text("Tải ngầm") } },
+            dismissButton = { TextButton(onClick = { vm.dismissUpdate() }) { Text("Để sau") } }
         )
+    }
+    if (vm.askInstall) {
+        vm.bgUpdate?.let { st ->
+            AlertDialog(
+                onDismissRequest = { vm.askInstall = false },
+                title = { Text("Bản ${st.version} đã tải xong") },
+                text = { Text("Cài đặt ngay? Bạn có thể cài sau trong Cài đặt hoặc chạm vào thông báo.") },
+                confirmButton = { TextButton(onClick = { vm.installDownloaded() }) { Text("Cài ngay") } },
+                dismissButton = { TextButton(onClick = { vm.askInstall = false }) { Text("Để sau") } }
+            )
+        }
     }
 }
 
