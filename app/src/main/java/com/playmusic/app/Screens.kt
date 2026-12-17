@@ -143,7 +143,7 @@ private fun YtRow(vm: PlayerVM, item: YtItem) {
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(item.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+            Text(item.title, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
             Text(
                 "${item.channel} · ${formatTime(item.durationSec * 1000)}",
                 maxLines = 1, overflow = TextOverflow.Ellipsis,

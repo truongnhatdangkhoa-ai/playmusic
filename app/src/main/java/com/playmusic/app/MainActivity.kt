@@ -114,6 +114,8 @@ fun AppRoot(vm: PlayerVM) {
     Box(Modifier.fillMaxSize().background(androidx.compose.material3.MaterialTheme.colorScheme.background)) {
         Scaffold(
             containerColor = Color.Transparent,
+            // nền trong suốt khiến màu chữ mặc định thành đen: đặt rõ màu chữ theo giao diện
+            contentColor = androidx.compose.material3.MaterialTheme.colorScheme.onBackground,
             snackbarHost = { SnackbarHost(snack) },
             bottomBar = {
                 Column {
