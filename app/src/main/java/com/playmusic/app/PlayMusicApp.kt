@@ -16,7 +16,9 @@ class PlayMusicApp : Application() {
                 YouTube.initError.value = t.message ?: "Không khởi tạo được công cụ tải"
                 return@Thread
             }
-            // Tự cập nhật yt-dlp nếu đã quá 12 giờ, để tìm và tải không bị YouTube từ chối
+            // Dùng ngay bản yt-dlp hiện có, không bắt người dùng chờ cập nhật
+            YouTube.ready.value = true
+            // Cập nhật ngầm nếu đã quá 12 giờ. Nếu YouTube từ chối, YouTube.retryAfterUpdate sẽ tự cập nhật rồi thử lại.
             try {
                 val prefs = getSharedPreferences("playmusic", Context.MODE_PRIVATE)
                 val last = prefs.getLong("ytdlp_updated", 0L)
@@ -25,9 +27,8 @@ class PlayMusicApp : Application() {
                     prefs.edit().putLong("ytdlp_updated", System.currentTimeMillis()).apply()
                 }
             } catch (_: Throwable) {
-                // không có mạng hoặc GitHub lỗi: dùng bản hiện có
+                // không có mạng hoặc GitHub lỗi: giữ bản hiện có
             }
-            YouTube.ready.value = true
         }.start()
     }
 }

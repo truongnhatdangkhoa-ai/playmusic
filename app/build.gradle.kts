@@ -14,7 +14,8 @@ android {
         targetSdk = 34
         versionCode = (findProperty("versionCode") as String?)?.toInt() ?: 1
         versionName = (findProperty("versionName") as String?) ?: "1.0.0"
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        // Chỉ chip arm64 (hầu hết điện thoại từ ~2017) để APK nhẹ, tải cập nhật nhanh hơn
+        ndk { abiFilters += listOf("arm64-v8a") }
     }
 
     signingConfigs {
