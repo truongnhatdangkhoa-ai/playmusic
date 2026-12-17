@@ -4,6 +4,7 @@
 
 ## Tính năng
 - Thư viện nhạc trên máy, tab "Đã tải" cho bài lấy từ YouTube (lưu ở `Music/PlayMusic`)
+- Playlist riêng (tạo, đổi tên, xóa, thêm/bớt bài); mở lại app nối tiếp bài và vị trí đang nghe
 - Phát theo thứ tự hoặc ngẫu nhiên, lặp danh sách/một bài, hàng đợi
 - Hẹn giờ tắt nhạc (theo phút hoặc sau bài hiện tại)
 - Nghe nền, điều khiển từ thông báo; tự tạm dừng khi có cuộc gọi và phát lại khi hết cuộc gọi

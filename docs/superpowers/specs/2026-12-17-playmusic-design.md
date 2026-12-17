@@ -39,7 +39,7 @@ Chỉ Android; cách 1; tạo repo GitHub công khai.
 - Ngôn ngữ/giao diện: Kotlin + Jetpack Compose, giao diện tiếng Việt, nền tối.
 - Phát nhạc: Media3 (ExoPlayer + MediaSessionService).
 - Danh sách nhạc trên máy: MediaStore; nhạc tải về lưu trong thư mục Music/NhacOfflineYouTube để tự vào thư viện.
-- Playlist riêng và nhớ bài đang nghe lần trước: chưa làm trong 1.0 (bỏ Room cho gọn).
+- Playlist riêng và nhớ bài đang nghe lần trước: làm ở bản 1.0.5, lưu bằng SharedPreferences (JSON), không dùng Room. Chỉ lưu bài trên máy; bài nghe thử YouTube không lưu vì link hết hạn.
 - Tìm kiếm YouTube: lệnh tìm của yt-dlp, không cần khóa API.
 - minSdk 24; build APK bản debug-ký-sẵn bằng GitHub Actions, tải về từ mục Releases.
 
