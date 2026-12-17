@@ -305,6 +305,54 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---- Xóa bài đã tải khỏi máy ----
+    /** Android 10+ cần người dùng xác nhận trong hộp thoại hệ thống; MainActivity mở hộp thoại này. */
+    var pendingDelete by mutableStateOf<android.content.IntentSender?>(null)
+    private var deleting: List<Song> = emptyList()
+
+    fun deleteSongs(songs: List<Song>) {
+        if (songs.isEmpty()) return
+        deleting = songs
+        val resolver = ctx.contentResolver
+        val uris = songs.map { it.uri }
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                pendingDelete = android.provider.MediaStore.createDeleteRequest(resolver, uris).intentSender
+                return
+            }
+            uris.forEach { resolver.delete(it, null, null) }
+            onDeleteResult(true)
+        } catch (e: SecurityException) {
+            if (android.os.Build.VERSION.SDK_INT >= 29 && e is android.app.RecoverableSecurityException) {
+                pendingDelete = e.userAction.actionIntent.intentSender
+            } else {
+                status = "Không xóa được: ${e.message?.take(100)}"
+            }
+        } catch (e: Exception) {
+            status = "Không xóa được: ${e.message?.take(100)}"
+        }
+    }
+
+    fun onDeleteResult(ok: Boolean) {
+        pendingDelete = null
+        if (!ok) { deleting = emptyList(); return }
+        // Android 10 chỉ xin quyền cho từng file: xóa nốt nếu còn
+        if (android.os.Build.VERSION.SDK_INT == 29) {
+            deleting.forEach { try { ctx.contentResolver.delete(it.uri, null, null) } catch (_: Exception) {} }
+        }
+        val ids = deleting.map { it.mediaId }.toSet()
+        controller?.let { c ->
+            for (i in c.mediaItemCount - 1 downTo 0) if (c.getMediaItemAt(i).mediaId in ids) c.removeMediaItem(i)
+        }
+        if (playlists.any { p -> p.songIds.any { it in ids } }) {
+            playlists = playlists.map { p -> p.copy(songIds = p.songIds.filter { it !in ids }) }
+            persistPlaylists()
+        }
+        status = if (deleting.size == 1) "Đã xóa: ${deleting[0].title}" else "Đã xóa ${deleting.size} bài"
+        deleting = emptyList()
+        refreshLibrary()
+    }
+
     private var prefetchJob: kotlinx.coroutines.Job? = null
 
     /** Chuẩn bị ngầm 3 bài đầu để bấm nghe thử hoặc tải là chạy ngay. */

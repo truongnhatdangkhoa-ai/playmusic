@@ -85,6 +85,13 @@ fun AppRoot(vm: PlayerVM) {
         vm.refreshLibrary()
     }
 
+    val deleteLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+        vm.onDeleteResult(it.resultCode == android.app.Activity.RESULT_OK)
+    }
+    LaunchedEffect(vm.pendingDelete) {
+        vm.pendingDelete?.let { deleteLauncher.launch(androidx.activity.result.IntentSenderRequest.Builder(it).build()) }
+    }
+
     LaunchedEffect(Unit) {
         if (granted) vm.refreshLibrary() else launcher.launch(perms)
         vm.checkUpdate(silent = true)

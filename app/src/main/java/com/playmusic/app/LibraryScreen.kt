@@ -22,6 +22,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.QueueMusic
@@ -150,6 +152,8 @@ fun LibraryScreen(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
     var addSong by remember { mutableStateOf<Song?>(null) }
     var creating by remember { mutableStateOf(false) }
+    var menuSong by remember { mutableStateOf<Song?>(null) }
+    var confirmDelete by remember { mutableStateOf<List<Song>?>(null) }
     val downloaded = vm.library.filter { it.downloaded }
     val opened = vm.playlists.firstOrNull { it.id == openId }
 
@@ -228,11 +232,24 @@ fun LibraryScreen(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
                 )
             }
             LazyColumn(Modifier.fillMaxSize()) {
+                if (tab == 1 && list.isNotEmpty()) {
+                    item(key = "delete_all") {
+                        TextButton(
+                            onClick = { confirmDelete = list },
+                            modifier = Modifier.padding(start = 8.dp)
+                        ) {
+                            Icon(Icons.Rounded.DeleteSweep, null, tint = MaterialTheme.colorScheme.error)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Xóa tất cả bài đã tải", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
                 itemsIndexed(list, key = { _, s -> s.mediaId }) { i, s ->
                     SongRow(
                         s, isCurrent = vm.current?.mediaId == s.mediaId,
-                        actionIcon = Icons.Rounded.PlaylistAdd, actionDescription = "Thêm vào playlist",
-                        onAction = { addSong = s }
+                        actionIcon = if (s.downloaded) Icons.Rounded.MoreVert else Icons.Rounded.PlaylistAdd,
+                        actionDescription = if (s.downloaded) "Tùy chọn" else "Thêm vào playlist",
+                        onAction = { if (s.downloaded) menuSong = s else addSong = s }
                     ) { vm.playList(list, i) }
                 }
             }
@@ -240,6 +257,40 @@ fun LibraryScreen(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
     }
 
     addSong?.let { AddToPlaylistDialog(vm, it) { addSong = null } }
+    menuSong?.let { s ->
+        AlertDialog(
+            onDismissRequest = { menuSong = null },
+            title = { Text(s.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+            text = {
+                Column {
+                    Text(
+                        "Thêm vào playlist",
+                        Modifier.fillMaxWidth().clickable { addSong = s; menuSong = null }.padding(vertical = 12.dp)
+                    )
+                    Text(
+                        "Xóa khỏi máy",
+                        Modifier.fillMaxWidth().clickable { confirmDelete = listOf(s); menuSong = null }.padding(vertical = 12.dp),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { menuSong = null }) { Text("Đóng") } }
+        )
+    }
+    confirmDelete?.let { songs ->
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            title = { Text(if (songs.size == 1) "Xóa bài này khỏi máy?" else "Xóa ${songs.size} bài đã tải?") },
+            text = { Text("File nhạc sẽ bị xóa hẳn khỏi bộ nhớ máy, không khôi phục được. Android có thể hỏi xác nhận thêm một lần.") },
+            confirmButton = {
+                TextButton(onClick = { vm.deleteSongs(songs); confirmDelete = null }) {
+                    Text("Xóa", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Hủy") } }
+        )
+    }
     if (creating) {
         NameDialog("Playlist mới", "", "Tạo", { vm.createPlaylist(it); creating = false }, { creating = false })
     }
