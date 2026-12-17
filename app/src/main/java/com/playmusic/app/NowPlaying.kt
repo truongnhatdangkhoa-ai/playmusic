@@ -38,6 +38,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -53,6 +54,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -100,6 +103,7 @@ fun NowPlayingScreen(vm: PlayerVM, onClose: () -> Unit) {
     val remaining by SleepTimer.remaining.collectAsState()
     val endOfTrack by SleepTimer.endOfTrack.collectAsState()
     var showTimer by remember { mutableStateOf(false) }
+    var showCustom by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
     var drag by remember { mutableStateOf<Float?>(null) }
     val dur = vm.durationMs.coerceAtLeast(1L)
@@ -210,6 +214,11 @@ fun NowPlayingScreen(vm: PlayerVM, onClose: () -> Unit) {
                         )
                     }
                     Text(
+                        "Tự chọn số phút…",
+                        Modifier.fillMaxWidth().clickable { showTimer = false; showCustom = true }.padding(vertical = 12.dp),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
                         "Dừng sau khi hết bài hiện tại",
                         Modifier.fillMaxWidth().clickable { SleepTimer.startEndOfTrack(); showTimer = false }.padding(vertical = 12.dp)
                     )
@@ -219,6 +228,32 @@ fun NowPlayingScreen(vm: PlayerVM, onClose: () -> Unit) {
                 if (timerActive) TextButton(onClick = { SleepTimer.cancel(); showTimer = false }) { Text("Tắt hẹn giờ") }
             },
             dismissButton = { TextButton(onClick = { showTimer = false }) { Text("Đóng") } }
+        )
+    }
+
+    if (showCustom) {
+        var minutes by remember { mutableStateOf("") }
+        val value = minutes.toIntOrNull()
+        val valid = value != null && value in 1..720
+        AlertDialog(
+            onDismissRequest = { showCustom = false },
+            title = { Text("Hẹn giờ tự chọn") },
+            text = {
+                OutlinedTextField(
+                    value = minutes,
+                    onValueChange = { text -> minutes = text.filter { it.isDigit() }.take(3) },
+                    singleLine = true,
+                    label = { Text("Số phút (1 đến 720)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { SleepTimer.startMinutes(value!!); showCustom = false },
+                    enabled = valid
+                ) { Text("Bắt đầu") }
+            },
+            dismissButton = { TextButton(onClick = { showCustom = false }) { Text("Hủy") } }
         )
     }
 
