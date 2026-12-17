@@ -247,9 +247,9 @@ fun LibraryScreen(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
                 itemsIndexed(list, key = { _, s -> s.mediaId }) { i, s ->
                     SongRow(
                         s, isCurrent = vm.current?.mediaId == s.mediaId,
-                        actionIcon = if (s.downloaded) Icons.Rounded.MoreVert else Icons.Rounded.PlaylistAdd,
-                        actionDescription = if (s.downloaded) "Tùy chọn" else "Thêm vào playlist",
-                        onAction = { if (s.downloaded) menuSong = s else addSong = s }
+                        actionIcon = Icons.Rounded.MoreVert,
+                        actionDescription = "Tùy chọn",
+                        onAction = { menuSong = s }
                     ) { vm.playList(list, i) }
                 }
             }
