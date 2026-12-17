@@ -302,6 +302,11 @@ private fun PlaylistDetail(vm: PlayerVM, playlist: Playlist, onBack: () -> Unit)
     val songs = vm.songsOf(playlist)
     var renaming by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var picking by rememberSaveable { mutableStateOf(false) }
+    if (picking) {
+        SongPicker(vm, playlist, onDone = { picking = false })
+        return
+    }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(start = 4.dp, top = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, "Quay lại") }
@@ -330,9 +335,17 @@ private fun PlaylistDetail(vm: PlayerVM, playlist: Playlist, onBack: () -> Unit)
                 Text("Ngẫu nhiên")
             }
         }
+        Button(
+            onClick = { picking = true },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+        ) {
+            Icon(Icons.Rounded.PlaylistAdd, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Thêm nhiều bài")
+        }
         if (songs.isEmpty()) {
             Text(
-                "Playlist trống. Vào tab Tất cả hoặc Đã tải, bấm biểu tượng thêm ở cuối mỗi bài.",
+                "Playlist trống. Bấm \"Thêm nhiều bài\" để chọn bài từ máy.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp)
             )
         }
@@ -359,5 +372,81 @@ private fun PlaylistDetail(vm: PlayerVM, playlist: Playlist, onBack: () -> Unit)
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Hủy") } }
         )
+    }
+}
+
+/** Chọn nhiều bài cùng lúc để thêm vào playlist. */
+@Composable
+private fun SongPicker(vm: PlayerVM, playlist: Playlist, onDone: () -> Unit) {
+    BackHandler(onBack = onDone)
+    var filter by rememberSaveable { mutableStateOf("") }
+    var onlyDownloaded by rememberSaveable { mutableStateOf(false) }
+    val selected = remember { androidx.compose.runtime.mutableStateListOf<String>() }
+    val existing = playlist.songIds.toSet()
+    val candidates = vm.library.filter { it.mediaId !in existing }
+        .filter { !onlyDownloaded || it.downloaded }
+        .filter {
+            filter.isBlank() || it.title.contains(filter, true) || it.artist.contains(filter, true)
+        }
+    val allSelected = candidates.isNotEmpty() && candidates.all { it.mediaId in selected }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.padding(start = 4.dp, top = 8.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onDone) { Icon(Icons.Rounded.Close, "Đóng") }
+            Column(Modifier.weight(1f)) {
+                Text("Thêm vào \"${playlist.name}\"", style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Đã chọn ${selected.size} bài", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            Button(
+                onClick = {
+                    vm.addManyToPlaylist(playlist.id, vm.library.map { it.mediaId }.filter { it in selected })
+                    onDone()
+                },
+                enabled = selected.isNotEmpty()
+            ) { Text("Thêm (${selected.size})") }
+        }
+        OutlinedTextField(
+            value = filter, onValueChange = { filter = it }, singleLine = true,
+            placeholder = { Text("Lọc theo tên bài, nghệ sĩ") },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+        )
+        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            FilterChip(selected = !onlyDownloaded, onClick = { onlyDownloaded = false }, label = { Text("Tất cả") })
+            FilterChip(selected = onlyDownloaded, onClick = { onlyDownloaded = true }, label = { Text("Đã tải") })
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = {
+                if (allSelected) selected.removeAll(candidates.map { it.mediaId }.toSet())
+                else candidates.forEach { if (it.mediaId !in selected) selected.add(it.mediaId) }
+            }, enabled = candidates.isNotEmpty()) { Text(if (allSelected) "Bỏ chọn" else "Chọn tất cả") }
+        }
+        if (candidates.isEmpty()) {
+            Text("Không còn bài nào để thêm.", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(16.dp))
+        }
+        LazyColumn(Modifier.fillMaxSize()) {
+            items(candidates, key = { it.mediaId }) { s ->
+                val checked = s.mediaId in selected
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clickable { if (checked) selected.remove(s.mediaId) else selected.add(s.mediaId) }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    androidx.compose.material3.Checkbox(
+                        checked = checked,
+                        onCheckedChange = { if (it) selected.add(s.mediaId) else selected.remove(s.mediaId) }
+                    )
+                    SongArt(s.uri, null, Modifier.size(46.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(s.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                        Text("${s.artist} · ${formatTime(s.durationMs)}", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
     }
 }

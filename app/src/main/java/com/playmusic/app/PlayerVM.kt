@@ -87,7 +87,13 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     var videoItem by mutableStateOf<YtItem?>(null)
     var videoPosition = 0L
     private val ytItems = HashMap<String, YtItem>()
-    private val ytFallbackTried = HashSet<String>()
+    private val ytAttempts = HashMap<String, Int>()
+    /** Đo thời gian nghe thử, hiện ở thanh phát để biết chỗ chậm */
+    var loadInfo by mutableStateOf<String?>(null)
+    private var ytPendingId: String? = null
+    private var ytClickAt = 0L
+    private var ytResolveMs = 0L
+    private var ytSource = ""
 
     fun openVideo(item: YtItem) {
         controller?.pause()
@@ -116,28 +122,23 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                     val id = c.currentMediaItem?.mediaId?.removePrefix("yt:") ?: return
                     val item = ytItems[id] ?: return
-                    if (!ytFallbackTried.add(id)) {
+                    val attempt = (ytAttempts[id] ?: 0) + 1
+                    ytAttempts[id] = attempt
+                    if (attempt > 2) {
                         status = "Không phát được bài này: ${error.errorCodeName}"
+                        loadInfo = null
                         return
                     }
-                    // Luồng lấy bằng NewPipe bị từ chối: lấy lại bằng yt-dlp
-                    viewModelScope.launch {
-                        loadingStream = id
-                        try {
-                            NewPipeSource.forget(id)
-                            val url = YouTube.streamUrlYtdlp(ctx, item)
-                            c.setMediaItem(item.toMediaItem(url))
-                            c.prepare()
-                            c.play()
-                        } catch (e: Exception) {
-                            status = "Không phát được: ${e.message?.take(120)}"
-                        } finally {
-                            loadingStream = null
-                        }
-                    }
+                    // Lần 1: lấy link mới bằng NewPipe (nhanh). Lần 2: dùng yt-dlp (chậm hơn).
+                    startYoutube(item, useYtdlp = attempt == 2, reason = error.errorCodeName)
                 }
 
                 override fun onEvents(player: Player, events: Player.Events) {
+                    if (player.isPlaying && ytPendingId != null && player.currentMediaItem?.mediaId == "yt:$ytPendingId") {
+                        val total = android.os.SystemClock.elapsedRealtime() - ytClickAt
+                        loadInfo = "$ytSource · lấy link ${sec(ytResolveMs)} · bắt đầu phát sau ${sec(total)}"
+                        ytPendingId = null
+                    }
                     sync(events.contains(Player.EVENT_TIMELINE_CHANGED))
                     if (events.contains(Player.EVENT_TIMELINE_CHANGED)) saveQueue()
                     if (events.containsAny(
@@ -296,14 +297,38 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         c.play()
     }
 
+    private fun sec(ms: Long) = "%.1f giây".format(ms / 1000f).replace('.', ',')
+
     fun playYoutube(item: YtItem) {
+        ytAttempts.remove(item.id)
+        ytClickAt = android.os.SystemClock.elapsedRealtime()
+        startYoutube(item, useYtdlp = false, reason = null)
+    }
+
+    private fun startYoutube(item: YtItem, useYtdlp: Boolean, reason: String?) {
         if (controller == null) return
+        ytItems[item.id] = item
         viewModelScope.launch {
             loadingStream = item.id
-            ytItems[item.id] = item
-            ytFallbackTried.remove(item.id)
+            ytPendingId = item.id
+            loadInfo = "Đang lấy link…"
+            val t0 = android.os.SystemClock.elapsedRealtime()
             try {
-                val url = YouTube.streamUrl(ctx, item)
+                val url = if (useYtdlp) {
+                    ytSource = "yt-dlp" + (reason?.let { " (NewPipe lỗi: $it)" } ?: "")
+                    YouTube.streamUrlYtdlp(ctx, item)
+                } else {
+                    if (reason != null) NewPipeSource.forget(item.id)
+                    try {
+                        ytSource = if (reason == null) "NewPipe" else "NewPipe lần 2"
+                        NewPipeSource.audio(item).url
+                    } catch (e: Exception) {
+                        ytSource = "yt-dlp (NewPipe không lấy được link)"
+                        YouTube.streamUrlYtdlp(ctx, item)
+                    }
+                }
+                ytResolveMs = android.os.SystemClock.elapsedRealtime() - t0
+                loadInfo = "$ytSource · lấy link ${sec(ytResolveMs)} · đang tải đệm…"
                 controller?.apply {
                     setMediaItem(item.toMediaItem(url))
                     prepare()
@@ -311,10 +336,21 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
                 }
             } catch (e: Exception) {
                 status = "Không nghe thử được: ${e.message?.take(120)}"
+                loadInfo = null
+                ytPendingId = null
             } finally {
                 loadingStream = null
             }
         }
+    }
+
+    fun addManyToPlaylist(playlistId: String, songIds: List<String>) {
+        val p = playlists.firstOrNull { it.id == playlistId } ?: return
+        val add = songIds.filter { it !in p.songIds }
+        if (add.isEmpty()) { status = "Các bài đã có sẵn trong playlist"; return }
+        playlists = playlists.map { if (it.id == playlistId) it.copy(songIds = it.songIds + add) else it }
+        persistPlaylists()
+        status = "Đã thêm ${add.size} bài vào \"${p.name}\""
     }
 
     fun togglePlay() {

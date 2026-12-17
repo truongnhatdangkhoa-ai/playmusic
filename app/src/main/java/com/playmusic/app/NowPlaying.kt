@@ -86,6 +86,10 @@ fun MiniPlayer(vm: PlayerVM, onOpen: () -> Unit) {
                     color = cs.onSurface, style = MaterialTheme.typography.titleSmall)
                 Text(md.artist?.toString() ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis,
                     color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                if (item.mediaId.startsWith("yt:")) vm.loadInfo?.let {
+                    Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        color = cs.secondary, style = MaterialTheme.typography.labelSmall)
+                }
             }
             IconButton(onClick = { vm.previous() }, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Rounded.SkipPrevious, "Bài trước", Modifier.size(32.dp), tint = cs.onSurface)
