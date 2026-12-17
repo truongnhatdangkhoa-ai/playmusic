@@ -21,12 +21,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+data class Playlist(val id: String, val name: String, val songIds: List<String>)
 
 class PlayerVM(app: Application) : AndroidViewModel(app) {
     private val ctx: Context get() = getApplication()
     private val prefs = app.getSharedPreferences("playmusic", Context.MODE_PRIVATE)
     private var controller: MediaController? = null
     private var checkedUpdate = false
+    private var restored = false
 
     // Thư viện và trình phát
     var library by mutableStateOf<List<Song>>(emptyList())
@@ -38,6 +44,9 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     var shuffle by mutableStateOf(false)
     var repeat by mutableIntStateOf(Player.REPEAT_MODE_OFF)
     var queue by mutableStateOf<List<MediaItem>>(emptyList())
+
+    // Playlist riêng
+    var playlists by mutableStateOf<List<Playlist>>(emptyList())
 
     // YouTube
     var query by mutableStateOf("")
@@ -55,6 +64,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     var updatingYtdlp by mutableStateOf(false)
 
     init {
+        playlists = loadPlaylists()
         val token = SessionToken(app, ComponentName(app, PlayerService::class.java))
         val future = MediaController.Builder(app, token).buildAsync()
         future.addListener({
@@ -65,17 +75,27 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
             c.addListener(object : Player.Listener {
                 override fun onEvents(player: Player, events: Player.Events) {
                     sync(events.contains(Player.EVENT_TIMELINE_CHANGED))
+                    if (events.contains(Player.EVENT_TIMELINE_CHANGED)) saveQueue()
+                    if (events.containsAny(
+                            Player.EVENT_MEDIA_ITEM_TRANSITION,
+                            Player.EVENT_IS_PLAYING_CHANGED,
+                            Player.EVENT_TIMELINE_CHANGED
+                        )
+                    ) savePosition()
                 }
             })
             sync(true)
+            tryRestore()
         }, ContextCompat.getMainExecutor(app))
 
         viewModelScope.launch {
+            var ticks = 0
             while (true) {
                 controller?.let {
                     positionMs = it.currentPosition
                     durationMs = it.duration.coerceAtLeast(0L)
                 }
+                if (++ticks % 10 == 0 && isPlaying) savePosition()
                 delay(500)
             }
         }
@@ -94,7 +114,112 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     fun refreshLibrary() {
         viewModelScope.launch {
             library = withContext(Dispatchers.IO) { LocalLibrary.load(ctx) }
+            tryRestore()
         }
+    }
+
+    // ---- Nhớ bài đang nghe ----
+    /** Chỉ lưu khi toàn bộ hàng đợi là bài trên máy (link nghe thử YouTube hết hạn nên không lưu). */
+    private fun saveQueue() {
+        val c = controller ?: return
+        val n = c.mediaItemCount
+        if (n == 0) return
+        val ids = List(n) { c.getMediaItemAt(it).mediaId }
+        if (ids.any { !it.startsWith("local:") }) {
+            prefs.edit().remove("q_ids").apply()
+            return
+        }
+        prefs.edit().putString("q_ids", ids.joinToString(",")).apply()
+    }
+
+    private fun savePosition() {
+        val c = controller ?: return
+        val item = c.currentMediaItem ?: return
+        if (!item.mediaId.startsWith("local:")) return
+        prefs.edit()
+            .putString("q_current", item.mediaId)
+            .putLong("q_pos", c.currentPosition.coerceAtLeast(0L))
+            .apply()
+    }
+
+    private fun tryRestore() {
+        val c = controller ?: return
+        if (restored || library.isEmpty()) return
+        restored = true
+        if (c.mediaItemCount > 0) return // dịch vụ vẫn đang phát, không ghi đè
+        val ids = prefs.getString("q_ids", null)?.split(",") ?: return
+        val byId = library.associateBy { it.mediaId }
+        val songs = ids.mapNotNull { byId[it] }
+        if (songs.isEmpty()) return
+        val currentId = prefs.getString("q_current", null)
+        val index = songs.indexOfFirst { it.mediaId == currentId }.coerceAtLeast(0)
+        val pos = if (songs[index].mediaId == currentId) prefs.getLong("q_pos", 0L) else 0L
+        c.setMediaItems(songs.map { it.toMediaItem() }, index, pos)
+        c.prepare() // chỉ nạp lại, không tự phát
+    }
+
+    // ---- Playlist riêng ----
+    private fun loadPlaylists(): List<Playlist> {
+        val raw = prefs.getString("playlists", null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            List(arr.length()) { i ->
+                val o = arr.getJSONObject(i)
+                val ids = o.getJSONArray("songs")
+                Playlist(o.getString("id"), o.getString("name"), List(ids.length()) { ids.getString(it) })
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun persistPlaylists() {
+        val arr = JSONArray()
+        playlists.forEach { p ->
+            arr.put(JSONObject().put("id", p.id).put("name", p.name).put("songs", JSONArray(p.songIds)))
+        }
+        prefs.edit().putString("playlists", arr.toString()).apply()
+    }
+
+    fun createPlaylist(name: String, firstSongId: String? = null) {
+        val n = name.trim()
+        if (n.isEmpty()) return
+        playlists = playlists + Playlist(UUID.randomUUID().toString(), n, listOfNotNull(firstSongId))
+        persistPlaylists()
+        status = if (firstSongId != null) "Đã tạo playlist \"$n\" và thêm bài" else "Đã tạo playlist \"$n\""
+    }
+
+    fun addToPlaylist(playlistId: String, songId: String) {
+        val p = playlists.firstOrNull { it.id == playlistId } ?: return
+        if (songId in p.songIds) {
+            status = "Bài này đã có trong \"${p.name}\""
+            return
+        }
+        playlists = playlists.map { if (it.id == playlistId) it.copy(songIds = it.songIds + songId) else it }
+        persistPlaylists()
+        status = "Đã thêm vào \"${p.name}\""
+    }
+
+    fun removeFromPlaylist(playlistId: String, songId: String) {
+        playlists = playlists.map { if (it.id == playlistId) it.copy(songIds = it.songIds - songId) else it }
+        persistPlaylists()
+    }
+
+    fun renamePlaylist(playlistId: String, name: String) {
+        val n = name.trim()
+        if (n.isEmpty()) return
+        playlists = playlists.map { if (it.id == playlistId) it.copy(name = n) else it }
+        persistPlaylists()
+    }
+
+    fun deletePlaylist(playlistId: String) {
+        playlists = playlists.filter { it.id != playlistId }
+        persistPlaylists()
+    }
+
+    fun songsOf(p: Playlist): List<Song> {
+        val byId = library.associateBy { it.mediaId }
+        return p.songIds.mapNotNull { byId[it] }
     }
 
     // ---- Điều khiển phát ----
