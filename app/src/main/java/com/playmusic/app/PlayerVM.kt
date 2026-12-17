@@ -294,13 +294,24 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
             searching = true
             searchError = null
             try {
-                results = YouTube.search(q)
+                results = YouTube.search(ctx, q)
+                startPrefetch(results)
                 if (results.isEmpty()) searchError = "Không có kết quả"
             } catch (e: Exception) {
                 searchError = "Lỗi tìm kiếm: ${e.message?.take(160)}. Thử bấm \"Cập nhật yt-dlp\" trong Cài đặt."
             } finally {
                 searching = false
             }
+        }
+    }
+
+    private var prefetchJob: kotlinx.coroutines.Job? = null
+
+    /** Chuẩn bị ngầm 3 bài đầu để bấm nghe thử hoặc tải là chạy ngay. */
+    private fun startPrefetch(list: List<YtItem>) {
+        prefetchJob?.cancel()
+        prefetchJob = viewModelScope.launch {
+            list.take(3).forEach { YouTube.prefetch(ctx, it) }
         }
     }
 

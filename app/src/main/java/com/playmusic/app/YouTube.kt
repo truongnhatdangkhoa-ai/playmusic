@@ -6,6 +6,7 @@ import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -29,12 +30,18 @@ object YouTube {
         )
     }
 
-    suspend fun search(input: String): List<YtItem> = withContext(Dispatchers.IO) {
+    /** Thư mục cache của yt-dlp: giữ mã trình phát YouTube đã giải, lần sau khỏi tải và giải lại. */
+    private fun YoutubeDLRequest.common(ctx: Context): YoutubeDLRequest {
+        addOption("--cache-dir", File(ctx.cacheDir, "ytdlp").absolutePath)
+        addOption("--no-warnings")
+        return this
+    }
+
+    suspend fun search(ctx: Context, input: String): List<YtItem> = withContext(Dispatchers.IO) {
         val q = input.trim()
         val isUrl = q.startsWith("http://") || q.startsWith("https://")
-        val req = YoutubeDLRequest(if (isUrl) q else "ytsearch20:$q")
+        val req = YoutubeDLRequest(if (isUrl) q else "ytsearch15:$q").common(ctx)
         req.addOption("--dump-single-json")
-        req.addOption("--no-warnings")
         if (isUrl) req.addOption("--no-playlist") else req.addOption("--flat-playlist")
         val out = YoutubeDL.getInstance().execute(req).out
         val json = JSONObject(out)
@@ -44,45 +51,92 @@ object YouTube {
         } else listOfNotNull(parse(json))
     }
 
-    /** Lấy địa chỉ luồng âm thanh để nghe thử (không lưu). */
-    suspend fun streamUrl(ctx: Context, item: YtItem): String = retryAfterUpdate(ctx) { streamUrlOnce(item) }
+    // ---- Bộ nhớ đệm thông tin bài: phân tích một lần, dùng cho cả nghe thử lẫn tải ----
+    private class Resolved(val url: String, val infoFile: File, val at: Long)
+    private val resolved = java.util.concurrent.ConcurrentHashMap<String, Resolved>()
+    private const val VALID_MS = 3 * 3600 * 1000L // link YouTube hết hạn sau ~6 giờ
+    private val locks = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
 
-    private suspend fun streamUrlOnce(item: YtItem): String = withContext(Dispatchers.IO) {
-        val req = YoutubeDLRequest(item.url)
-        req.addOption("-f", "bestaudio[ext=m4a]/bestaudio/best")
-        req.addOption("-g")
-        req.addOption("--no-playlist")
-        val out = YoutubeDL.getInstance().execute(req).out.trim()
-        out.lineSequence().firstOrNull { it.startsWith("http") } ?: error("Không lấy được luồng âm thanh")
+    private fun fresh(id: String): Resolved? =
+        resolved[id]?.takeIf { System.currentTimeMillis() - it.at < VALID_MS && it.infoFile.exists() }
+
+    fun isReady(id: String) = fresh(id) != null
+
+    private suspend fun resolve(ctx: Context, item: YtItem): Resolved {
+        fresh(item.id)?.let { return it }
+        val lock = locks.getOrPut(item.id) { kotlinx.coroutines.sync.Mutex() }
+        return lock.withLock {
+            fresh(item.id) ?: withContext(Dispatchers.IO) {
+                val req = YoutubeDLRequest(item.url).common(ctx)
+                req.addOption("-f", "bestaudio[ext=m4a]/bestaudio/best")
+                req.addOption("-j")
+                req.addOption("--no-playlist")
+                val out = YoutubeDL.getInstance().execute(req).out.trim()
+                val line = out.lineSequence().lastOrNull { it.startsWith("{") } ?: error("Không đọc được thông tin bài")
+                val url = JSONObject(line).optString("url")
+                if (!url.startsWith("http")) error("Không lấy được luồng âm thanh")
+                val dir = File(ctx.cacheDir, "info").apply { mkdirs() }
+                val f = File(dir, "${item.id}.json")
+                f.writeText(line)
+                Resolved(url, f, System.currentTimeMillis()).also { resolved[item.id] = it }
+            }
+        }
+    }
+
+    /** Chuẩn bị sẵn (gọi ngầm sau khi tìm kiếm), lỗi thì bỏ qua. */
+    suspend fun prefetch(ctx: Context, item: YtItem) {
+        try { resolve(ctx, item) } catch (_: Exception) {}
+    }
+
+    /** Lấy địa chỉ luồng âm thanh để nghe thử (không lưu). */
+    suspend fun streamUrl(ctx: Context, item: YtItem): String = retryAfterUpdate(ctx) {
+        try {
+            resolve(ctx, item).url
+        } catch (e: Exception) {
+            resolved.remove(item.id)
+            throw e
+        }
     }
 
     /** Tải âm thanh về M4A, lưu vào Music/PlayMusic. onProgress nhận 0..100. */
     suspend fun download(ctx: Context, item: YtItem, onProgress: (Float) -> Unit): Uri =
-        retryAfterUpdate(ctx) { downloadOnce(ctx, item, onProgress) }
-
-    private suspend fun downloadOnce(ctx: Context, item: YtItem, onProgress: (Float) -> Unit): Uri = withContext(Dispatchers.IO) {
-        val dir = File(ctx.cacheDir, "dl/${item.id}")
-        dir.deleteRecursively()
-        dir.mkdirs()
-        try {
-            val req = YoutubeDLRequest(item.url)
-            req.addOption("-f", "bestaudio[ext=m4a]/bestaudio")
-            req.addOption("-x")
-            req.addOption("--audio-format", "m4a")
-            req.addOption("--audio-quality", "0")
-            req.addOption("--embed-metadata")
-            req.addOption("--embed-thumbnail")
-            req.addOption("--convert-thumbnails", "jpg")
-            req.addOption("--no-playlist")
-            req.addOption("-o", "${dir.absolutePath}/%(title).100s.%(ext)s")
-            YoutubeDL.getInstance().execute(req, item.id) { progress, _, _ -> onProgress(progress) }
-            val file = dir.listFiles()?.firstOrNull { it.extension.lowercase() in setOf("m4a", "mp3", "opus", "webm") }
-                ?: error("Không thấy file sau khi tải")
-            MusicSaver.save(ctx, file)
-        } finally {
-            dir.deleteRecursively()
+        retryAfterUpdate(ctx) {
+            try {
+                downloadOnce(ctx, item, resolve(ctx, item), onProgress)
+            } catch (e: Exception) {
+                // thông tin đã lưu có thể hết hạn: phân tích lại một lần
+                resolved.remove(item.id)
+                downloadOnce(ctx, item, resolve(ctx, item), onProgress)
+            }
         }
-    }
+
+    private suspend fun downloadOnce(ctx: Context, item: YtItem, info: Resolved, onProgress: (Float) -> Unit): Uri =
+        withContext(Dispatchers.IO) {
+            val dir = File(ctx.cacheDir, "dl/${item.id}")
+            dir.deleteRecursively()
+            dir.mkdirs()
+            try {
+                // --load-info-json: bỏ qua bước phân tích YouTube, tải thẳng
+                val req = YoutubeDLRequest(emptyList<String>()).common(ctx)
+                req.addOption("--load-info-json", info.infoFile.absolutePath)
+                req.addOption("-f", "bestaudio[ext=m4a]/bestaudio")
+                req.addOption("-x")
+                req.addOption("--audio-format", "m4a")
+                req.addOption("--audio-quality", "0")
+                req.addOption("--embed-metadata")
+                req.addOption("--embed-thumbnail")
+                req.addOption("--convert-thumbnails", "jpg")
+                // tải theo từng khúc 10 MB để YouTube không bóp tốc độ
+                req.addOption("--http-chunk-size", "10M")
+                req.addOption("-o", "${dir.absolutePath}/%(title).100s.%(ext)s")
+                YoutubeDL.getInstance().execute(req, item.id) { progress, _, _ -> onProgress(progress) }
+                val file = dir.listFiles()?.firstOrNull { it.extension.lowercase() in setOf("m4a", "mp3", "opus", "webm") }
+                    ?: error("Không thấy file sau khi tải")
+                MusicSaver.save(ctx, file)
+            } finally {
+                dir.deleteRecursively()
+            }
+        }
 
     /** Dùng kênh nightly của yt-dlp vì YouTube đổi liên tục, bản stable thường chậm vài ngày. */
     suspend fun updateYtdlp(ctx: Context): String = withContext(Dispatchers.IO) {
