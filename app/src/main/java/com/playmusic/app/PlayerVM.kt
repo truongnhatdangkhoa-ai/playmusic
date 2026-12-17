@@ -94,6 +94,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     private var ytClickAt = 0L
     private var ytResolveMs = 0L
     private var ytSource = ""
+    private var ytFirstError: String? = null
 
     fun openVideo(item: YtItem) {
         controller?.pause()
@@ -130,7 +131,17 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
                         return
                     }
                     // Lần 1: lấy link mới bằng NewPipe (nhanh). Lần 2: dùng yt-dlp (chậm hơn).
-                    startYoutube(item, useYtdlp = attempt == 2, reason = error.errorCodeName)
+                    var reason = error.errorCodeName.removePrefix("ERROR_CODE_")
+                    var cause: Throwable? = error.cause
+                    while (cause != null) {
+                        if (cause is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
+                            reason = "HTTP ${cause.responseCode}"
+                            break
+                        }
+                        cause = cause.cause
+                    }
+                    ytFirstError = reason
+                    startYoutube(item, useYtdlp = attempt == 2, reason = reason)
                 }
 
                 override fun onEvents(player: Player, events: Player.Events) {
@@ -321,7 +332,10 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
                 } else {
                     if (reason != null) NewPipeSource.forget(item.id)
                     try {
-                        ytSource = if (reason == null) "NewPipe" else "NewPipe lần 2"
+                        val age = NewPipeSource.cacheAgeSec(item.id)
+                        val linkKind = if (age == null) "link mới" else "link có sẵn ${age}s"
+                        ytSource = if (reason == null) "NewPipe ($linkKind)"
+                        else "NewPipe lần 2, lần 1 lỗi $reason"
                         NewPipeSource.audio(item).url
                     } catch (e: Exception) {
                         ytSource = "yt-dlp (NewPipe không lấy được link)"

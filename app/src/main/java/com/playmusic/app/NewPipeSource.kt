@@ -118,6 +118,9 @@ object NewPipeSource {
 
     fun forget(id: String) { cache.remove(id) }
 
+    /** Tuổi (giây) của thông tin đã lưu, null nếu chưa có */
+    fun cacheAgeSec(id: String): Long? = cache[id]?.let { (System.currentTimeMillis() - it.at) / 1000 }
+
     private fun bestAudio(info: StreamInfo): AudioStream? {
         val prog = info.audioStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
         return prog.filter { it.format == MediaFormat.M4A }.maxByOrNull { it.averageBitrate }
