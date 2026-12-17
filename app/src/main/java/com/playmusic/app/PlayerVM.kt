@@ -101,7 +101,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     fun playList(list: List<Song>, index: Int, shuffleMode: Boolean? = null) {
         val c = controller ?: return
         if (list.isEmpty()) return
-        shuffleMode?.let { setShuffle(it) }
+        shuffleMode?.let { applyShuffle(it) }
         c.setMediaItems(list.map { it.toMediaItem() }, index.coerceIn(0, list.lastIndex), 0L)
         c.prepare()
         c.play()
@@ -141,11 +141,11 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         controller?.apply { seekTo(index, 0L); play() }
     }
 
-    fun setShuffle(on: Boolean) {
+    fun applyShuffle(on: Boolean) {
         controller?.shuffleModeEnabled = on
         prefs.edit().putBoolean("shuffle", on).apply()
     }
-    fun toggleShuffle() = setShuffle(!shuffle)
+    fun toggleShuffle() = applyShuffle(!shuffle)
 
     fun cycleRepeat() {
         val next = when (repeat) {
