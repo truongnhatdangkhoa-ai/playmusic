@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.OndemandVideo
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.NorthWest
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Refresh
@@ -72,7 +73,7 @@ fun YouTubeScreen(vm: PlayerVM) {
         ) {
             OutlinedTextField(
                 value = vm.query,
-                onValueChange = { vm.query = it },
+                onValueChange = { vm.onQueryChange(it) },
                 modifier = Modifier.weight(1f),
                 singleLine = true,
                 placeholder = { Text("Tìm bài hát hoặc dán link YouTube") },
@@ -80,7 +81,7 @@ fun YouTubeScreen(vm: PlayerVM) {
                 keyboardActions = KeyboardActions(onSearch = { vm.search() }),
                 trailingIcon = {
                     if (vm.query.isNotEmpty()) {
-                        IconButton(onClick = { vm.query = "" }) { Icon(Icons.Rounded.Close, "Xóa") }
+                        IconButton(onClick = { vm.onQueryChange("") }) { Icon(Icons.Rounded.Close, "Xóa") }
                     }
                 },
                 shape = RoundedCornerShape(16.dp)
@@ -102,8 +103,28 @@ fun YouTubeScreen(vm: PlayerVM) {
         vm.searchError?.let {
             Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
         }
-        LazyColumn(Modifier.fillMaxSize()) {
-            itemsIndexed(vm.results, key = { _, r -> r.id }) { _, item -> YtRow(vm, item) }
+        if (vm.showSuggestions && vm.suggestions.isNotEmpty()) {
+            LazyColumn(Modifier.fillMaxSize().padding(top = 8.dp)) {
+                itemsIndexed(vm.suggestions) { _, sug ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { vm.pickSuggestion(sug) }
+                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(16.dp))
+                        Text(sug, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodyLarge)
+                        IconButton(onClick = { vm.onQueryChange(sug) }) {
+                            Icon(Icons.Rounded.NorthWest, "Điền vào ô tìm", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        } else {
+            LazyColumn(Modifier.fillMaxSize()) {
+                itemsIndexed(vm.results, key = { _, r -> r.id }) { _, item -> YtRow(vm, item) }
+            }
         }
     }
 }

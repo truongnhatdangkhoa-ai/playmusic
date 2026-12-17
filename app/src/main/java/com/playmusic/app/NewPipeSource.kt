@@ -97,6 +97,12 @@ object NewPipeSource {
         }
     }
 
+    /** Gợi ý từ khóa khi đang gõ (giống ô tìm kiếm YouTube). */
+    suspend fun suggestions(q: String): List<String> = withContext(Dispatchers.IO) {
+        ensureInit()
+        yt.suggestionExtractor.suggestionList(q).take(8)
+    }
+
     // StreamInfo giữ 3 giờ (link YouTube hết hạn sau khoảng 6 giờ)
     private class Cached(val info: StreamInfo, val at: Long)
     private val cache = ConcurrentHashMap<String, Cached>()

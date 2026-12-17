@@ -57,6 +57,30 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     var query by mutableStateOf("")
     var results by mutableStateOf<List<YtItem>>(emptyList())
     var searching by mutableStateOf(false)
+    var suggestions by mutableStateOf<List<String>>(emptyList())
+    var showSuggestions by mutableStateOf(false)
+    private var suggestJob: kotlinx.coroutines.Job? = null
+
+    fun onQueryChange(q: String) {
+        query = q
+        suggestJob?.cancel()
+        val text = q.trim()
+        if (text.isEmpty() || text.startsWith("http")) {
+            suggestions = emptyList()
+            showSuggestions = false
+            return
+        }
+        showSuggestions = true
+        suggestJob = viewModelScope.launch {
+            delay(250) // chờ người dùng gõ xong một chút
+            suggestions = try { NewPipeSource.suggestions(text) } catch (_: Exception) { emptyList() }
+        }
+    }
+
+    fun pickSuggestion(s: String) {
+        query = s
+        search()
+    }
     var searchError by mutableStateOf<String?>(null)
     val downloads = mutableStateMapOf<String, Float>() // 0..100 đang tải, -1 đã xong
     var loadingStream by mutableStateOf<String?>(null)
@@ -328,6 +352,8 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     fun search() {
         val q = query.trim()
         if (q.isEmpty()) return
+        suggestJob?.cancel()
+        showSuggestions = false
         if (!YouTube.ready.value) {
             status = YouTube.initError.value ?: "Công cụ tải đang khởi tạo, thử lại sau vài giây"
             return
