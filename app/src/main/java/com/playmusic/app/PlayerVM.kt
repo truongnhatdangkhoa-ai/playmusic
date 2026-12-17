@@ -237,7 +237,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             loadingStream = item.id
             try {
-                val url = YouTube.streamUrl(item)
+                val url = YouTube.streamUrl(ctx, item)
                 controller?.apply {
                     setMediaItem(item.toMediaItem(url))
                     prepare()
@@ -319,7 +319,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
                 refreshLibrary()
             } catch (e: Exception) {
                 downloads.remove(item.id)
-                status = "Tải thất bại: ${e.message?.take(120)}"
+                status = "Tải thất bại: ${e.message?.replace("WARNING: ", "")?.take(220)}"
             }
         }
     }

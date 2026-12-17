@@ -1,6 +1,7 @@
 package com.playmusic.app
 
 import android.content.Context
+import android.net.Uri
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
@@ -44,7 +45,9 @@ object YouTube {
     }
 
     /** Lấy địa chỉ luồng âm thanh để nghe thử (không lưu). */
-    suspend fun streamUrl(item: YtItem): String = withContext(Dispatchers.IO) {
+    suspend fun streamUrl(ctx: Context, item: YtItem): String = retryAfterUpdate(ctx) { streamUrlOnce(item) }
+
+    private suspend fun streamUrlOnce(item: YtItem): String = withContext(Dispatchers.IO) {
         val req = YoutubeDLRequest(item.url)
         req.addOption("-f", "bestaudio[ext=m4a]/bestaudio/best")
         req.addOption("-g")
@@ -54,7 +57,10 @@ object YouTube {
     }
 
     /** Tải âm thanh về M4A, lưu vào Music/PlayMusic. onProgress nhận 0..100. */
-    suspend fun download(ctx: Context, item: YtItem, onProgress: (Float) -> Unit) = withContext(Dispatchers.IO) {
+    suspend fun download(ctx: Context, item: YtItem, onProgress: (Float) -> Unit): Uri =
+        retryAfterUpdate(ctx) { downloadOnce(ctx, item, onProgress) }
+
+    private suspend fun downloadOnce(ctx: Context, item: YtItem, onProgress: (Float) -> Unit): Uri = withContext(Dispatchers.IO) {
         val dir = File(ctx.cacheDir, "dl/${item.id}")
         dir.deleteRecursively()
         dir.mkdirs()
@@ -78,8 +84,28 @@ object YouTube {
         }
     }
 
+    /** Dùng kênh nightly của yt-dlp vì YouTube đổi liên tục, bản stable thường chậm vài ngày. */
     suspend fun updateYtdlp(ctx: Context): String = withContext(Dispatchers.IO) {
-        val status = YoutubeDL.getInstance().updateYoutubeDL(ctx)
+        val status = YoutubeDL.getInstance().updateYoutubeDL(ctx, YoutubeDL.UpdateChannel.NIGHTLY)
+        ctx.getSharedPreferences("playmusic", Context.MODE_PRIVATE)
+            .edit().putLong("ytdlp_updated", System.currentTimeMillis()).apply()
         status?.name ?: "DONE"
     }
+
+    private var autoUpdated = false
+
+    /** Nếu lỗi do yt-dlp cũ (YouTube từ chối), tự cập nhật một lần rồi thử lại. */
+    private suspend fun <T> retryAfterUpdate(ctx: Context, block: suspend () -> T): T =
+        try {
+            block()
+        } catch (e: Exception) {
+            if (autoUpdated) throw e
+            autoUpdated = true
+            try {
+                updateYtdlp(ctx)
+            } catch (_: Exception) {
+                throw e
+            }
+            block()
+        }
 }
