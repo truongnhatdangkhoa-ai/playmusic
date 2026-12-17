@@ -1,0 +1,50 @@
+package com.playmusic.app
+
+import android.content.ContentValues
+import android.content.Context
+import android.media.MediaScannerConnection
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import java.io.File
+
+/** Lưu file đã tải vào Music/PlayMusic để tự xuất hiện trong thư viện nhạc. */
+object MusicSaver {
+    fun save(ctx: Context, file: File): Uri {
+        val mime = when (file.extension.lowercase()) {
+            "m4a", "mp4" -> "audio/mp4"
+            "mp3" -> "audio/mpeg"
+            "opus", "ogg" -> "audio/ogg"
+            "webm" -> "audio/webm"
+            else -> "audio/*"
+        }
+        if (Build.VERSION.SDK_INT >= 29) {
+            val resolver = ctx.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.Audio.Media.DISPLAY_NAME, file.name)
+                put(MediaStore.Audio.Media.MIME_TYPE, mime)
+                put(MediaStore.Audio.Media.RELATIVE_PATH, "Music/PlayMusic")
+                put(MediaStore.Audio.Media.IS_MUSIC, 1)
+                put(MediaStore.Audio.Media.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(
+                MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values
+            ) ?: error("Không tạo được file trong Music/PlayMusic")
+            resolver.openOutputStream(uri)!!.use { out ->
+                file.inputStream().use { it.copyTo(out) }
+            }
+            values.clear()
+            values.put(MediaStore.Audio.Media.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+            return uri
+        }
+        @Suppress("DEPRECATION")
+        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "PlayMusic")
+        dir.mkdirs()
+        val dest = File(dir, file.name)
+        file.copyTo(dest, overwrite = true)
+        MediaScannerConnection.scanFile(ctx, arrayOf(dest.absolutePath), null, null)
+        return Uri.fromFile(dest)
+    }
+}
