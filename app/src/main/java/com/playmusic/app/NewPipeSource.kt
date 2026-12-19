@@ -138,17 +138,18 @@ object NewPipeSource {
 
     private fun height(v: VideoStream): Int = v.resolution.takeWhile { it.isDigit() }.toIntOrNull() ?: 0
 
-    /** Video tối đa 720p (MP4) ghép với âm thanh; không có thì dùng luồng có sẵn tiếng. */
-    suspend fun video(item: YtItem): VideoPick = withContext(Dispatchers.IO) {
+    /** Video tối đa maxHeight (MP4) ghép với âm thanh; không có thì dùng luồng có sẵn tiếng. */
+    suspend fun video(item: YtItem, maxHeight: Int = 480): VideoPick = withContext(Dispatchers.IO) {
         val info = info(item.url)
+        // video dùng âm thanh nhẹ hơn (~128 kbps) để dành băng thông cho hình
         val audio = bestAudio(info)
         val vOnly = info.videoOnlyStreams.filter {
             it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP &&
-                it.format == MediaFormat.MPEG_4 && height(it) in 1..720
+                it.format == MediaFormat.MPEG_4 && height(it) in 1..maxHeight
         }.maxByOrNull { height(it) }
         if (vOnly != null && audio != null) return@withContext VideoPick(vOnly.content, audio.content, vOnly.resolution)
-        val muxed = info.videoStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
-            .maxByOrNull { height(it) } ?: error("Không có luồng video")
+        val muxedAll = info.videoStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+        val muxed = (muxedAll.filter { height(it) <= maxHeight }.ifEmpty { muxedAll }).maxByOrNull { height(it) } ?: error("Không có luồng video")
         VideoPick(muxed.content, null, muxed.resolution)
     }
 }

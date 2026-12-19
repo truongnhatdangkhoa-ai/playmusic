@@ -131,6 +131,9 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     var loadingStream by mutableStateOf<String?>(null)
     var videoItem by mutableStateOf<YtItem?>(null)
     var videoPosition = 0L
+    var videoQuality by mutableIntStateOf(prefs.getInt("video_q", 480))
+        private set
+    fun changeVideoQuality(h: Int) { videoQuality = h; prefs.edit().putInt("video_q", h).apply() }
     private val ytItems = HashMap<String, YtItem>()
     private val ytAttempts = HashMap<String, Int>()
     /** Đo thời gian nghe thử, hiện ở thanh phát để biết chỗ chậm */

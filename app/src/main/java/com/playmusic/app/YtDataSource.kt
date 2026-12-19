@@ -82,13 +82,15 @@ object YtRequest {
     }
 
     @OptIn(UnstableApi::class)
-    fun factory(ctx: Context): DataSource.Factory {
+    fun factory(ctx: Context, chunkBytes: Long = 2L * 1024 * 1024): DataSource.Factory {
         val http = DefaultHttpDataSource.Factory()
             .setUserAgent(null) // đặt theo từng yêu cầu
             .setDefaultRequestProperties(mapOf("User-Agent" to WEB_UA))
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(20_000)
-        return ResolvingDataSource.Factory(DefaultDataSource.Factory(ctx, http)) { transform(it) }
+        val base = ResolvingDataSource.Factory(DefaultDataSource.Factory(ctx, http)) { transform(it) }
+        // khúc 2 MB: đủ lớn để ít yêu cầu, đủ nhỏ để YouTube không bóp tốc độ
+        return DataSource.Factory { ChunkedDataSource(base.createDataSource(), chunkBytes) }
     }
 }

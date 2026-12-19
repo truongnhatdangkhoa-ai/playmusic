@@ -58,16 +58,29 @@ fun VideoScreen(vm: PlayerVM, item: YtItem, onClose: () -> Unit) {
     val landscape = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     var error by remember { mutableStateOf<String?>(null) }
     var label by remember { mutableStateOf("") }
-    val player = remember { ExoPlayer.Builder(ctx).build() }
+    val player = remember {
+        ExoPlayer.Builder(ctx)
+            .setLoadControl(
+                androidx.media3.exoplayer.DefaultLoadControl.Builder()
+                    // phát sau 2 giây đệm, rồi tải trước tới 60 giây để đỡ giật khi mạng chập chờn
+                    .setBufferDurationsMs(20_000, 60_000, 2_000, 4_000)
+                    .build()
+            )
+            .build()
+    }
+    var quality by remember { mutableStateOf(vm.videoQuality) }
 
     BackHandler {
         vm.videoPosition = player.currentPosition
         onClose()
     }
 
-    LaunchedEffect(item.id) {
+    LaunchedEffect(item.id, quality) {
+        error = null
+        label = ""
+        val resumeAt = if (player.mediaItemCount > 0) player.currentPosition else vm.videoPosition
         try {
-            val pick = NewPipeSource.video(item)
+            val pick = NewPipeSource.video(item, quality)
             label = pick.label
             val factory = ProgressiveMediaSource.Factory(YtRequest.factory(ctx))
             val v = factory.createMediaSource(MediaItem.fromUri(pick.videoUrl))
@@ -76,7 +89,7 @@ fun VideoScreen(vm: PlayerVM, item: YtItem, onClose: () -> Unit) {
             else v
             player.setMediaSource(source)
             player.prepare()
-            if (vm.videoPosition > 0) player.seekTo(vm.videoPosition)
+            if (resumeAt > 0) player.seekTo(resumeAt)
             player.playWhenReady = true
         } catch (e: Exception) {
             error = "Không mở được video: ${e.message?.take(150)}"
@@ -135,7 +148,17 @@ fun VideoScreen(vm: PlayerVM, item: YtItem, onClose: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp)
             )
-            Spacer(Modifier.size(16.dp))
+            Spacer(Modifier.size(12.dp))
+            Text("Chất lượng (mạng yếu nên chọn thấp)", style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp, bottom = 12.dp)) {
+                listOf(360, 480, 720, 1080).forEach { h ->
+                    androidx.compose.material3.FilterChip(
+                        selected = quality == h,
+                        onClick = { if (quality != h) { quality = h; vm.changeVideoQuality(h) } },
+                        label = { Text("${h}p") }
+                    )
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(onClick = {
                     player.pause()
