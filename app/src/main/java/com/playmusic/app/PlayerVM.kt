@@ -1,5 +1,13 @@
 package com.playmusic.app
 
+import com.playmusic.app.data.local.*
+import com.playmusic.app.data.repository.*
+import com.playmusic.app.models.*
+import com.playmusic.app.ui.components.*
+import com.playmusic.app.ui.library.*
+import com.playmusic.app.ui.player.*
+import com.playmusic.app.ui.theme.*
+import com.playmusic.app.ui.youtube.*
 import android.app.Application
 import android.content.ComponentName
 import android.content.Context
@@ -25,7 +33,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-data class Playlist(val id: String, val name: String, val songIds: List<String>)
 
 class PlayerVM(app: Application) : AndroidViewModel(app) {
     private val ctx: Context get() = getApplication()

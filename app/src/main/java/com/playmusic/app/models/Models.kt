@@ -1,5 +1,13 @@
-package com.playmusic.app
+package com.playmusic.app.models
 
+import com.playmusic.app.*
+import com.playmusic.app.data.local.*
+import com.playmusic.app.data.repository.*
+import com.playmusic.app.ui.components.*
+import com.playmusic.app.ui.library.*
+import com.playmusic.app.ui.player.*
+import com.playmusic.app.ui.theme.*
+import com.playmusic.app.ui.youtube.*
 import android.net.Uri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -58,3 +66,7 @@ fun formatTime(ms: Long): String {
     val sec = s % 60
     return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
 }
+
+data class Playlist(val id: String, val name: String, val songIds: List<String>)
+
+data class RecoSection(val title: String, val items: List<YtItem>)
