@@ -867,7 +867,8 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     fun playYoutubeMix() {
         val items = recoSections.flatMap { it.items }.distinctBy { it.id }.shuffled().take(30)
         if (items.isEmpty()) {
-            status = "Nghe vài bài YouTube để app học gu trước nhé"
+            status = if (taste.isEmpty) "Nghe vài bài YouTube để app học gu trước nhé"
+            else "Đang chuẩn bị Mix theo gu của bạn, bấm lại sau vài giây"
             loadReco(force = true)
             return
         }
