@@ -20,6 +20,11 @@ data class Song(
     val album: String,
     val durationMs: Long,
     val downloaded: Boolean,
+    /** thời điểm thêm vào máy (giây, theo MediaStore) */
+    val dateAdded: Long = 0,
+    val sizeBytes: Long = 0,
+    /** thư mục chứa, dạng tương đối như "Music/PlayMusic" */
+    val folder: String = "",
 )
 
 data class YtItem(
@@ -70,3 +75,19 @@ fun formatTime(ms: Long): String {
 data class Playlist(val id: String, val name: String, val songIds: List<String>)
 
 data class RecoSection(val title: String, val items: List<YtItem>)
+
+/** Một lần nghe trong lịch sử */
+data class PlayEvent(val mediaId: String, val at: Long)
+
+/** Thống kê một thư mục nhạc */
+data class FolderInfo(val path: String, val count: Int, val sizeBytes: Long, val hidden: Boolean)
+
+/** Cách sắp xếp danh sách bài */
+enum class SongSort(val label: String) { TITLE("Tên bài"), ARTIST("Nghệ sĩ"), DURATION("Thời lượng"), DATE("Mới thêm") }
+
+fun formatSize(bytes: Long): String = when {
+    bytes >= 1L shl 30 -> "%.2f GB".format(bytes / (1L shl 30).toDouble())
+    bytes >= 1L shl 20 -> "%.1f MB".format(bytes / (1L shl 20).toDouble())
+    bytes >= 1L shl 10 -> "%.0f KB".format(bytes / 1024.0)
+    else -> "$bytes B"
+}.replace('.', ',')

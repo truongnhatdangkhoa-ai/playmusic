@@ -90,6 +90,76 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
 
     // ---- Gợi ý theo thói quen ----
     val taste = Taste(prefs)
+
+    // ---- Thư viện mở rộng: số lần nghe, lịch sử, thư mục, sắp xếp ----
+    val store = LibraryStore(prefs)
+    /** toàn bộ bài trên máy (chưa lọc thư mục ẩn / bài quá ngắn) */
+    var allSongs by mutableStateOf<List<Song>>(emptyList())
+        private set
+    /** tăng mỗi khi lịch sử / số lần nghe đổi, để giao diện cập nhật */
+    var statsVersion by mutableIntStateOf(0)
+        private set
+    var songSort by mutableStateOf(store.sort)
+        private set
+    var hiddenFolders by mutableStateOf(store.hiddenFolders)
+        private set
+    var minDurationSec by mutableIntStateOf(store.minDurationSec)
+        private set
+
+    fun updateSort(s: SongSort) { songSort = s; store.sort = s }
+
+    fun sorted(list: List<Song>): List<Song> = when (songSort) {
+        SongSort.TITLE -> list.sortedBy { it.title.lowercase() }
+        SongSort.ARTIST -> list.sortedWith(compareBy({ it.artist.lowercase() }, { it.title.lowercase() }))
+        SongSort.DURATION -> list.sortedByDescending { it.durationMs }
+        SongSort.DATE -> list.sortedByDescending { it.dateAdded }
+    }
+
+    private fun applyLibraryFilter() {
+        val hidden = hiddenFolders
+        val minMs = minDurationSec * 1000L
+        library = allSongs.filter { it.folder !in hidden && it.durationMs >= minMs }
+    }
+
+    fun toggleFolderHidden(path: String) {
+        hiddenFolders = if (path in hiddenFolders) hiddenFolders - path else hiddenFolders + path
+        store.hiddenFolders = hiddenFolders
+        applyLibraryFilter()
+    }
+
+    fun updateMinDuration(sec: Int) {
+        minDurationSec = sec
+        store.minDurationSec = sec
+        applyLibraryFilter()
+    }
+
+    fun folderInfos(): List<FolderInfo> = allSongs.groupBy { it.folder }.map { (f, l) ->
+        FolderInfo(f, l.size, l.sumOf { it.sizeBytes }, f in hiddenFolders)
+    }.sortedByDescending { it.count }
+
+    /** Nghe nhiều nhất (chỉ bài đã nghe ít nhất 1 lần) */
+    fun mostPlayed(limit: Int = 50): List<Song> {
+        statsVersion
+        return library.filter { (store.playCounts[it.mediaId] ?: 0) > 0 }
+            .sortedByDescending { store.playCounts[it.mediaId] ?: 0 }.take(limit)
+    }
+    fun playCount(id: String) = store.playCounts[id] ?: 0
+
+    /** Mới thêm / mới tải: theo ngày thêm vào máy */
+    fun newlyAdded(limit: Int = 50): List<Song> = library.sortedByDescending { it.dateAdded }.take(limit)
+
+    /** Lịch sử nghe kèm thời gian (bài còn trên máy) */
+    fun historyEntries(): List<Pair<Song, Long>> {
+        statsVersion
+        val byId = library.associateBy { it.mediaId }
+        return store.history.mapNotNull { e -> byId[e.mediaId]?.let { it to e.at } }
+    }
+
+    fun clearPlayHistory() {
+        store.clearHistory()
+        statsVersion++
+        status = "Đã xóa lịch sử nghe"
+    }
     var recoSections by mutableStateOf<List<RecoSection>>(emptyList())
     var loadingReco by mutableStateOf(false)
     var tasteSummary by mutableStateOf("")
@@ -132,6 +202,11 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         if (trackPlayed <= 0) return
         val yt = if (key.startsWith("yt:")) ytItems[key.removePrefix("yt:")] else null
         taste.record(trackTitle, trackArtist, trackPlayed, trackDur, yt)
+        // tính một lượt nghe khi nghe từ 30 giây hoặc quá nửa bài
+        if (key.startsWith("local:") && (trackPlayed >= 30_000 || (trackDur > 0 && trackPlayed * 2 >= trackDur))) {
+            store.addPlay(key)
+            statsVersion++
+        }
         trackPlayed = 0
         recoDirty = true
         updateTasteSummary()
@@ -521,7 +596,8 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
 
     fun refreshLibrary() {
         viewModelScope.launch {
-            library = withContext(Dispatchers.IO) { LocalLibrary.load(ctx) }
+            allSongs = withContext(Dispatchers.IO) { LocalLibrary.load(ctx) }
+            applyLibraryFilter()
             tryRestore()
         }
     }
@@ -796,6 +872,8 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
             deleting.forEach { try { ctx.contentResolver.delete(it.uri, null, null) } catch (_: Exception) {} }
         }
         val ids = deleting.map { it.mediaId }.toSet()
+        store.forget(ids)
+        statsVersion++
         controller?.let { c ->
             for (i in c.mediaItemCount - 1 downTo 0) if (c.getMediaItemAt(i).mediaId in ids) c.removeMediaItem(i)
         }

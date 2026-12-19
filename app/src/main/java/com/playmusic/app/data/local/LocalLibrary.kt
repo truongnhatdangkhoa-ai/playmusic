@@ -14,6 +14,13 @@ import android.os.Build
 import android.provider.MediaStore
 
 object LocalLibrary {
+    /** "/storage/emulated/0/Music/Abc/x.mp3" -> "Music/Abc" */
+    fun folderOf(path: String): String {
+        val dir = path.substringBeforeLast('/', "")
+        val m = Regex("^/storage/[^/]+/(?:0/)?").find(dir)
+        return (if (m != null) dir.substring(m.range.last + 1) else dir).trim('/').ifBlank { "(gốc)" }
+    }
+
     fun load(ctx: Context): List<Song> {
         val collection = if (Build.VERSION.SDK_INT >= 29)
             MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
@@ -27,8 +34,10 @@ object LocalLibrary {
             MediaStore.Audio.Media.ALBUM,
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.DATA,
+            MediaStore.Audio.Media.DATE_ADDED,
+            MediaStore.Audio.Media.SIZE,
         )
-        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} > 10000"
+        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} > 5000"
         val prefs = ctx.getSharedPreferences("playmusic", Context.MODE_PRIVATE)
         val songs = ArrayList<Song>()
         try {
@@ -43,6 +52,8 @@ object LocalLibrary {
                 val iDur = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
                 @Suppress("DEPRECATION")
                 val iData = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
+                val iAdded = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+                val iSize = c.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
                 while (c.moveToNext()) {
                     val id = c.getLong(iId)
                     val artist = c.getString(iArtist)?.takeIf { it != "<unknown>" }
@@ -56,6 +67,9 @@ object LocalLibrary {
                         album = c.getString(iAlbum) ?: "",
                         durationMs = c.getLong(iDur),
                         downloaded = path.contains("/Music/PlayMusic/"),
+                        dateAdded = c.getLong(iAdded),
+                        sizeBytes = c.getLong(iSize),
+                        folder = folderOf(path),
                     )
                 }
             }
