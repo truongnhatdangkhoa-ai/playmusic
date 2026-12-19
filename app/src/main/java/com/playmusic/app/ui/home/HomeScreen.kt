@@ -49,7 +49,7 @@ fun HomeScreen(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
         // ---- Đầu trang ----
         item {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Image(painterResource(R.drawable.logo), null, Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)))
+                Image(painterResource(com.playmusic.app.R.drawable.logo), null, Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)))
                 Spacer(Modifier.width(10.dp))
                 Text(
                     buildAnnotatedString {

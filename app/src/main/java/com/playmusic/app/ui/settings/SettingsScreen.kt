@@ -202,7 +202,7 @@ fun SettingsScreen(vm: PlayerVM) {
         // 9. Thông tin ứng dụng
         Group(Icons.Rounded.Info, "Thông tin ứng dụng") {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Image(painterResource(R.drawable.logo), null, Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)))
+                Image(painterResource(com.playmusic.app.R.drawable.logo), null, Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)))
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text("PlayMusic", style = MaterialTheme.typography.titleMedium)
