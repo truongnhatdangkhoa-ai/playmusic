@@ -79,7 +79,7 @@ fun MiniPlayer(vm: PlayerVM, onOpen: () -> Unit) {
             .clickable(onClick = onOpen)
     ) {
         Row(Modifier.padding(start = 10.dp, end = 6.dp, top = 10.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            SongArt(item.localConfiguration?.uri, md.artworkUri, Modifier.size(54.dp), 12.dp)
+            VinylDisc(item.localConfiguration?.uri, md.artworkUri, vm.isPlaying, Modifier.size(56.dp), secondsPerTurn = 8, showGrooves = false)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(md.title?.toString() ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -143,7 +143,7 @@ fun NowPlayingScreen(vm: PlayerVM, onClose: () -> Unit) {
             IconButton(onClick = { showQueue = true }, modifier = Modifier.size(52.dp)) { Icon(Icons.Rounded.QueueMusic, "Hàng đợi", Modifier.size(30.dp)) }
         }
         Spacer(Modifier.weight(0.4f))
-        SongArt(item?.localConfiguration?.uri, md?.artworkUri, Modifier.fillMaxWidth(0.86f).aspectRatio1(), 28.dp)
+        VinylDisc(item?.localConfiguration?.uri, md?.artworkUri, vm.isPlaying, Modifier.fillMaxWidth(0.86f))
         Spacer(Modifier.weight(0.4f))
         Text(
             md?.title?.toString() ?: "Chưa phát bài nào", maxLines = 2, overflow = TextOverflow.Ellipsis,
