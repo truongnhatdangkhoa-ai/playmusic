@@ -22,6 +22,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Pause
@@ -71,13 +73,52 @@ private fun VideoSurface(vm: PlayerVM, modifier: Modifier, controls: Boolean) {
 }
 
 /** Màn hình xem video lớn. Back hoặc nút mũi tên xuống: thu nhỏ, video vẫn chạy. */
+private fun android.content.Context.findActivity(): android.app.Activity? {
+    var c = this
+    while (c is android.content.ContextWrapper) {
+        if (c is android.app.Activity) return c
+        c = c.baseContext
+    }
+    return null
+}
+
+/** Ép xoay ngang (chạy được cả khi máy đang khóa xoay) hoặc trả về như cũ. */
+private fun setLandscape(act: android.app.Activity?, on: Boolean) {
+    act ?: return
+    act.requestedOrientation = if (on) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    val ctl = androidx.core.view.WindowCompat.getInsetsController(act.window, act.window.decorView)
+    if (on) {
+        ctl.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        ctl.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+    } else {
+        ctl.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+    }
+}
+
 @Composable
 fun VideoScreen(vm: PlayerVM, item: YtItem) {
     val landscape = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-    BackHandler { vm.minimizeVideo() }
+    val act = androidx.compose.ui.platform.LocalContext.current.findActivity()
+    // rời màn hình video (thu nhỏ/tắt) thì trả lại hướng màn hình bình thường
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { setLandscape(act, false) } }
+    androidx.compose.runtime.LaunchedEffect(landscape) {
+        if (!landscape) setLandscape(act, false)
+    }
+    BackHandler {
+        if (landscape) setLandscape(act, false) else vm.minimizeVideo()
+    }
 
     if (landscape) {
-        VideoSurface(vm, Modifier.fillMaxSize(), controls = true)
+        androidx.compose.runtime.LaunchedEffect(Unit) { setLandscape(act, true) }
+        Box(Modifier.fillMaxSize()) {
+            VideoSurface(vm, Modifier.fillMaxSize(), controls = true)
+            IconButton(
+                onClick = { setLandscape(act, false); act?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT },
+                modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).size(48.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape).background(Color.Black.copy(alpha = 0.45f))
+            ) { Icon(Icons.Rounded.FullscreenExit, "Thoát toàn màn hình", tint = Color.White) }
+        }
         return
     }
 
@@ -91,7 +132,14 @@ fun VideoScreen(vm: PlayerVM, item: YtItem) {
                 Icon(Icons.Rounded.Close, "Tắt video")
             }
         }
-        VideoSurface(vm, Modifier.fillMaxWidth().aspectRatio(16f / 9f), controls = true)
+        Box {
+            VideoSurface(vm, Modifier.fillMaxWidth().aspectRatio(16f / 9f), controls = true)
+            IconButton(
+                onClick = { setLandscape(act, true) },
+                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(44.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape).background(Color.Black.copy(alpha = 0.45f))
+            ) { Icon(Icons.Rounded.Fullscreen, "Xem ngang toàn màn hình", tint = Color.White) }
+        }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
             Text(item.title, style = MaterialTheme.typography.titleLarge)
             Text(
@@ -142,7 +190,7 @@ fun VideoScreen(vm: PlayerVM, item: YtItem) {
                 LinearProgressIndicator(progress = { vp / 100f }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
             }
             Text(
-                "Bấm mũi tên xuống hoặc nút Back để thu nhỏ video và tìm video khác. Xoay ngang để xem toàn màn hình. Video tải về lưu ở Movies/PlayMusic.",
+                "Bấm mũi tên xuống hoặc nút Back để thu nhỏ video và tìm video khác. Bấm nút ⛶ trên video để xem ngang toàn màn hình (kể cả khi máy đang khóa xoay). Video tải về lưu ở Movies/PlayMusic.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(top = 16.dp)
