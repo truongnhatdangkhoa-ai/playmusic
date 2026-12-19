@@ -4,9 +4,12 @@ import com.playmusic.app.*
 import com.playmusic.app.data.local.*
 import com.playmusic.app.data.repository.*
 import com.playmusic.app.models.*
+import com.playmusic.app.player.*
 import com.playmusic.app.ui.components.*
+import com.playmusic.app.ui.home.*
 import com.playmusic.app.ui.library.*
 import com.playmusic.app.ui.player.*
+import com.playmusic.app.ui.settings.*
 import com.playmusic.app.ui.youtube.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme

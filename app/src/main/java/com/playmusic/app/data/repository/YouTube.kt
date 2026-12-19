@@ -3,9 +3,12 @@ package com.playmusic.app.data.repository
 import com.playmusic.app.*
 import com.playmusic.app.data.local.*
 import com.playmusic.app.models.*
+import com.playmusic.app.player.*
 import com.playmusic.app.ui.components.*
+import com.playmusic.app.ui.home.*
 import com.playmusic.app.ui.library.*
 import com.playmusic.app.ui.player.*
+import com.playmusic.app.ui.settings.*
 import com.playmusic.app.ui.theme.*
 import com.playmusic.app.ui.youtube.*
 import android.content.Context
@@ -16,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -125,6 +129,8 @@ object YouTube {
     suspend fun download(ctx: Context, item: YtItem, onProgress: (Float) -> Unit): Uri =
         try {
             downloadDirect(ctx, item, onProgress)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             NewPipeSource.forget(item.id)
             onProgress(0f)
@@ -134,7 +140,7 @@ object YouTube {
     /** Tải thẳng luồng âm thanh theo từng khúc (nhanh, không cần Python). */
     private suspend fun downloadDirect(ctx: Context, item: YtItem, onProgress: (Float) -> Unit): Uri =
         withContext(Dispatchers.IO) {
-            val pick = NewPipeSource.audio(item)
+            val pick = NewPipeSource.audio(item, forDownload = true)
             val dir = File(ctx.cacheDir, "dl/${item.id}").apply { deleteRecursively(); mkdirs() }
             val safe = item.title.replace(Regex("[\\\\/:*?\"<>|]"), " ").trim().take(100).ifBlank { item.id }
             val file = File(dir, "$safe.${pick.ext}")
@@ -162,6 +168,7 @@ object YouTube {
                             conn.inputStream.use { input ->
                                 val buf = ByteArray(64 * 1024)
                                 while (true) {
+                                    ensureActive() // cho phép hủy tải giữa chừng
                                     val n = input.read(buf)
                                     if (n < 0) break
                                     out.write(buf, 0, n)
@@ -224,6 +231,11 @@ object YouTube {
                 dir.deleteRecursively()
             }
         }
+
+    /** Dừng tiến trình yt-dlp đang tải bài này (nếu đang dùng đường dự phòng). */
+    fun cancel(id: String) {
+        try { YoutubeDL.getInstance().destroyProcessById(id) } catch (_: Throwable) {}
+    }
 
     /** Dùng kênh nightly của yt-dlp vì YouTube đổi liên tục, bản stable thường chậm vài ngày. */
     suspend fun updateYtdlp(ctx: Context): String = withContext(Dispatchers.IO) {

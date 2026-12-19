@@ -3,9 +3,12 @@ package com.playmusic.app
 import com.playmusic.app.data.local.*
 import com.playmusic.app.data.repository.*
 import com.playmusic.app.models.*
+import com.playmusic.app.player.*
 import com.playmusic.app.ui.components.*
+import com.playmusic.app.ui.home.*
 import com.playmusic.app.ui.library.*
 import com.playmusic.app.ui.player.*
+import com.playmusic.app.ui.settings.*
 import com.playmusic.app.ui.theme.*
 import com.playmusic.app.ui.youtube.*
 import android.app.Application
@@ -508,6 +511,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     init {
         playlists = loadPlaylists()
         updateTasteSummary()
+        NewPipeSource.preferLowData = prefs.getBoolean("audio_low", false)
         val token = SessionToken(app, ComponentName(app, PlayerService::class.java))
         val future = MediaController.Builder(app, token).buildAsync()
         future.addListener({
@@ -552,9 +556,8 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
                         autoplay && player.repeatMode == Player.REPEAT_MODE_OFF &&
                         player.currentMediaItem?.mediaId?.startsWith("yt:") == true && !player.hasNextMediaItem()
                     ) {
-                        trackPlayed += 0
                         finishTrack()
-                        autoplayNext()
+                        if (!playNextInYtQueue()) autoplayNext()
                     }
                     if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) player.currentMediaItem?.mediaId?.let { pushRecent(it) }
                     if (events.containsAny(
@@ -710,6 +713,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     fun playList(list: List<Song>, index: Int, shuffleMode: Boolean? = null, source: String = "Thư viện") {
         val c = controller ?: return
         videoPlayer?.pause()
+        ytQueue = emptyList()
         setSource(source)
         if (list.isEmpty()) return
         shuffleMode?.let { applyShuffle(it) }
@@ -784,12 +788,207 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         if (c.isPlaying) c.pause() else c.play()
     }
 
-    fun next() { controller?.seekToNextMediaItem() }
+    fun next() {
+        val c = controller ?: return
+        if (c.currentMediaItem?.mediaId?.startsWith("yt:") == true && !c.hasNextMediaItem()) {
+            if (!playNextInYtQueue()) autoplayNext()
+            return
+        }
+        c.seekToNextMediaItem()
+    }
+
+    // ---- Hàng đợi YouTube (Smart Mix YouTube, Tâm trạng) ----
+    var ytQueue by mutableStateOf<List<YtItem>>(emptyList())
+        private set
+    private var ytQueuePos = -1
+
+    /** Phát lần lượt một danh sách bài YouTube */
+    fun playYtQueue(items: List<YtItem>, source: String, start: Int = 0) {
+        if (items.isEmpty()) return
+        ytQueue = items
+        ytQueuePos = start
+        playYoutube(items[start], source)
+    }
+
+    private fun playNextInYtQueue(): Boolean {
+        val cur = currentYtItem()?.id
+        val i = ytQueue.indexOfFirst { it.id == cur }
+        if (i < 0) return false // bài đang phát không thuộc hàng đợi YouTube
+        val next = i + 1
+        if (next in ytQueue.indices) {
+            ytQueuePos = next
+            playYoutube(ytQueue[next], playSource)
+            return true
+        }
+        return false
+    }
+
+    // ---- Thêm vào hàng đợi bài trên máy ----
+    fun playNextSong(song: Song) {
+        val c = controller ?: return
+        if (c.mediaItemCount == 0 || c.currentMediaItem?.mediaId?.startsWith("yt:") == true) {
+            playList(listOf(song), 0, source = playSource); return
+        }
+        c.addMediaItem(c.currentMediaItemIndex + 1, song.toMediaItem())
+        status = "Sẽ phát tiếp: ${song.title}"
+    }
+
+    fun addToQueue(song: Song) {
+        val c = controller ?: return
+        if (c.mediaItemCount == 0 || c.currentMediaItem?.mediaId?.startsWith("yt:") == true) {
+            playList(listOf(song), 0, source = playSource); return
+        }
+        c.addMediaItem(song.toMediaItem())
+        status = "Đã thêm vào hàng đợi: ${song.title}"
+    }
+
+    fun removeFromQueue(index: Int) { controller?.removeMediaItem(index) }
+
+    // ---- Smart Mix và Tâm trạng ----
+    /** Mix nhạc trên máy theo thói quen: bài nghe nhiều, yêu thích, cùng ca sĩ hay nghe, thêm bài ít nghe để khám phá */
+    fun smartMixLocal(): List<Song> {
+        if (library.isEmpty()) return emptyList()
+        val top = mostPlayed(15)
+        val fav = favoriteSongs.shuffled().take(10)
+        val artists = taste.topArtists(5).map { it.lowercase() }
+        val byArtist = library.filter { s -> artists.any { a -> s.artist.lowercase().contains(a) } }.shuffled().take(12)
+        val discover = library.filter { playCount(it.mediaId) == 0 }.shuffled().take(10)
+        return (top + fav + byArtist + discover).distinctBy { it.mediaId }.shuffled().take(40)
+            .ifEmpty { library.shuffled().take(40) }
+    }
+
+    fun playSmartMix() {
+        val mix = smartMixLocal()
+        if (mix.isEmpty()) { status = "Thư viện trống, chưa tạo được Mix"; return }
+        playList(mix, 0, shuffleMode = false, source = "Smart Mix")
+    }
+
+    /** Mix YouTube theo gu: lấy từ các mục gợi ý */
+    fun playYoutubeMix() {
+        val items = recoSections.flatMap { it.items }.distinctBy { it.id }.shuffled().take(30)
+        if (items.isEmpty()) {
+            status = "Nghe vài bài YouTube để app học gu trước nhé"
+            loadReco(force = true)
+            return
+        }
+        playYtQueue(items, "Mix YouTube cho bạn")
+    }
+
+    data class Mood(val name: String, val query: String)
+    val moods = listOf(
+        Mood("Chill", "nhạc chill việt nhẹ nhàng"),
+        Mood("Sôi động", "nhạc remix việt sôi động"),
+        Mood("Buồn", "nhạc ballad buồn tâm trạng"),
+        Mood("Tập trung", "nhạc không lời tập trung làm việc"),
+        Mood("Ngủ ngon", "nhạc thư giãn ngủ ngon piano"),
+        Mood("Lofi", "lofi việt chill"),
+        Mood("Bolero", "nhạc bolero trữ tình hay nhất"),
+        Mood("Rap Việt", "rap việt hay nhất"),
+    )
+    var loadingMood by mutableStateOf<String?>(null)
+
+    /** Phát danh sách theo tâm trạng (tìm trên YouTube, phát lần lượt) */
+    fun playMood(m: Mood) {
+        if (loadingMood != null) return
+        viewModelScope.launch {
+            loadingMood = m.name
+            try {
+                val items = NewPipeSource.search(m.query).filter { it.durationSec in 60..900 }.shuffled()
+                if (items.isEmpty()) status = "Không tìm được bài cho \"${m.name}\""
+                else playYtQueue(items, "Tâm trạng: ${m.name}")
+            } catch (e: Exception) {
+                status = "Không tải được danh sách: ${e.message?.take(100)}"
+            } finally {
+                loadingMood = null
+            }
+        }
+    }
+
+    // ---- Lời bài hát ----
+    var lyrics by mutableStateOf<LyricsResult?>(null)
+        private set
+    var lyricsLoading by mutableStateOf(false)
+        private set
+    var lyricsError by mutableStateOf<String?>(null)
+        private set
+    private var lyricsKey: String? = null
+
+    /** Tải lời cho bài đang phát (gọi khi mở màn hình lời hoặc khi đổi bài trong lúc đang mở) */
+    fun loadLyrics(force: Boolean = false) {
+        val mi = current ?: return
+        val key = mi.mediaId
+        if (!force && key == lyricsKey && (lyrics != null || lyricsLoading)) return
+        lyricsKey = key
+        lyrics = null
+        lyricsError = null
+        val title = mi.mediaMetadata.title?.toString() ?: return
+        val artist = mi.mediaMetadata.artist?.toString() ?: ""
+        viewModelScope.launch {
+            lyricsLoading = true
+            try {
+                val dur = if (durationMs > 0) durationMs else (currentLocalSong()?.durationMs ?: 0L)
+                val r = Lyrics.find(ctx, title, artist, dur, force)
+                if (lyricsKey == key) lyrics = r
+            } catch (e: Exception) {
+                if (lyricsKey == key) lyricsError = "Không tải được lời (kiểm tra mạng)"
+            } finally {
+                if (lyricsKey == key) lyricsLoading = false
+            }
+        }
+    }
+
+    // ---- Cài đặt phát nhạc ----
+    var audioLowData by mutableStateOf(prefs.getBoolean("audio_low", false))
+        private set
+    fun updateAudioLowData(on: Boolean) {
+        audioLowData = on
+        NewPipeSource.preferLowData = on
+        prefs.edit().putBoolean("audio_low", on).apply()
+    }
+    var sleepFade by mutableStateOf(prefs.getBoolean("sleep_fade", true))
+        private set
+    fun updateSleepFade(on: Boolean) { sleepFade = on; prefs.edit().putBoolean("sleep_fade", on).apply() }
+
+    // ---- Sao lưu / phục hồi ----
+    fun exportBackup(uri: android.net.Uri) {
+        viewModelScope.launch {
+            status = try {
+                val n = withContext(Dispatchers.IO) { Backup.export(ctx, uri) }
+                "Đã sao lưu $n mục dữ liệu"
+            } catch (e: Exception) { "Sao lưu thất bại: ${e.message?.take(100)}" }
+        }
+    }
+
+    /** Phục hồi xong cần khởi động lại app để nạp dữ liệu mới */
+    var restartNeeded by mutableStateOf(false)
+    fun importBackup(uri: android.net.Uri) {
+        viewModelScope.launch {
+            try {
+                val n = withContext(Dispatchers.IO) { Backup.import(ctx, uri) }
+                status = "Đã phục hồi $n mục. App sẽ khởi động lại."
+                restartNeeded = true
+            } catch (e: Exception) {
+                status = "Phục hồi thất bại: ${e.message?.take(120)}"
+            }
+        }
+    }
+
+    // ---- Điều hướng giữa các tab (Trang chủ mở thẳng mục trong Thư viện) ----
+    var mainTab by mutableIntStateOf(0)
+    var libTab by mutableIntStateOf(0)
+    var libSub by mutableStateOf<String?>(null)
+    var showSearch by mutableStateOf(false)
+    fun openLibrary(tab: Int, sub: String? = null) { libTab = tab; libSub = sub; mainTab = 1 }
+
+    // ---- Car Mode ----
+    var carMode by mutableStateOf(false)
     fun previous() {
         val c = controller ?: return
         if (c.currentPosition > 3000) c.seekTo(0) else c.seekToPreviousMediaItem()
     }
     fun seekTo(ms: Long) { controller?.seekTo(ms) }
+    /** vị trí phát hiện tại, đọc trực tiếp (cho lời bài hát đồng bộ) */
+    fun livePosition(): Long = controller?.currentPosition ?: positionMs
     fun skipTo(index: Int) {
         controller?.apply { seekTo(index, 0L); play() }
     }
@@ -896,24 +1095,33 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private val downloadJobs = HashMap<String, kotlinx.coroutines.Job>()
+
     fun download(item: YtItem) {
-        if (!YouTube.ready.value) {
-            status = "Công cụ tải đang khởi tạo, thử lại sau vài giây"
-            return
-        }
         if (downloads[item.id] != null && downloads[item.id] != -1f) return
         downloads[item.id] = 0f
-        viewModelScope.launch {
+        downloadJobs[item.id] = viewModelScope.launch {
             try {
                 YouTube.download(ctx, item) { p -> downloads[item.id] = p }
                 downloads[item.id] = -1f
                 status = "Đã tải: ${item.title}"
                 refreshLibrary()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                downloads.remove(item.id)
             } catch (e: Exception) {
                 downloads.remove(item.id)
                 status = "Tải thất bại: ${e.message?.replace("WARNING: ", "")?.take(220)}"
+            } finally {
+                downloadJobs.remove(item.id)
             }
         }
+    }
+
+    fun cancelDownload(item: YtItem) {
+        downloadJobs.remove(item.id)?.cancel()
+        YouTube.cancel(item.id)
+        downloads.remove(item.id)
+        status = "Đã hủy tải: ${item.title}"
     }
 
     fun updateYtdlp() {

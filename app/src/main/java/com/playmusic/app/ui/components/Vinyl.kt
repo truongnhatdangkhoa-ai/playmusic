@@ -4,8 +4,11 @@ import com.playmusic.app.*
 import com.playmusic.app.data.local.*
 import com.playmusic.app.data.repository.*
 import com.playmusic.app.models.*
+import com.playmusic.app.player.*
+import com.playmusic.app.ui.home.*
 import com.playmusic.app.ui.library.*
 import com.playmusic.app.ui.player.*
+import com.playmusic.app.ui.settings.*
 import com.playmusic.app.ui.theme.*
 import com.playmusic.app.ui.youtube.*
 import android.net.Uri
@@ -17,6 +20,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -124,3 +128,43 @@ fun VinylDisc(
 }
 
 private fun Int.dp() = androidx.compose.ui.unit.Dp(this.toFloat())
+
+/**
+ * Bàn xoay: đĩa than + cần đọc. Khi phát, cần đọc hạ xuống mặt đĩa; khi dừng, cần nhấc ra ngoài.
+ */
+@Composable
+fun Turntable(mediaUri: Uri?, artUri: Uri?, playing: Boolean, modifier: Modifier) {
+    val arm by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (playing) 0f else -24f,
+        animationSpec = tween(700), label = "tonearm"
+    )
+    val primary = androidx.compose.material3.MaterialTheme.colorScheme.primary
+    Box(modifier.aspectRatio(1f), contentAlignment = Alignment.Center) {
+        VinylDisc(mediaUri, artUri, playing, Modifier.fillMaxSize(0.86f))
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width
+            val pivot = Offset(w * 0.93f, w * 0.07f)
+            rotate(arm, pivot) {
+                val elbow = Offset(w * 0.86f, w * 0.52f)
+                val head = Offset(w * 0.70f, w * 0.70f)
+                val metal = Brush.linearGradient(listOf(Color(0xFFE9E7F2), Color(0xFF9C98AE), Color(0xFFDAD7E6)), pivot, head)
+                // bóng của cần
+                drawLine(Color.Black.copy(alpha = 0.25f), pivot + Offset(4f, 6f), elbow + Offset(4f, 6f), strokeWidth = w * 0.022f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                drawLine(Color.Black.copy(alpha = 0.25f), elbow + Offset(4f, 6f), head + Offset(4f, 6f), strokeWidth = w * 0.022f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                drawLine(metal, pivot, elbow, strokeWidth = w * 0.02f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                drawLine(metal, elbow, head, strokeWidth = w * 0.02f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                // đầu kim
+                rotate(42f, head) {
+                    drawRoundRect(Color(0xFF2B2A33), topLeft = head - Offset(w * 0.03f, w * 0.045f),
+                        size = androidx.compose.ui.geometry.Size(w * 0.06f, w * 0.09f),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.012f))
+                    drawRect(primary, topLeft = head - Offset(w * 0.03f, w * 0.045f), size = androidx.compose.ui.geometry.Size(w * 0.06f, w * 0.012f))
+                }
+                // trụ xoay
+                drawCircle(Color(0xFF2B2A33), radius = w * 0.055f, center = pivot)
+                drawCircle(metal, radius = w * 0.038f, center = pivot)
+                drawCircle(primary, radius = w * 0.014f, center = pivot)
+            }
+        }
+    }
+}

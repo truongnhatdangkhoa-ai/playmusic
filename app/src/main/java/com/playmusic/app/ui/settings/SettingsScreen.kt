@@ -1,0 +1,232 @@
+package com.playmusic.app.ui.settings
+
+import com.playmusic.app.*
+import com.playmusic.app.data.local.*
+import com.playmusic.app.data.repository.*
+import com.playmusic.app.models.*
+import com.playmusic.app.player.*
+import com.playmusic.app.ui.components.*
+import com.playmusic.app.ui.home.*
+import com.playmusic.app.ui.library.*
+import com.playmusic.app.ui.player.*
+import com.playmusic.app.ui.theme.*
+import com.playmusic.app.ui.youtube.*
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+private fun Group(icon: ImageVector, title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(20.dp))
+        .background(MaterialTheme.colorScheme.surface).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
+                contentAlignment = Alignment.Center) { Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)) }
+            Spacer(Modifier.width(12.dp))
+            Text(title, style = MaterialTheme.typography.titleMedium)
+        }
+        Spacer(Modifier.height(10.dp))
+        content()
+    }
+}
+
+@Composable
+private fun SwitchRow(title: String, desc: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (desc != null) Text(desc, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        Text(value, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SettingsScreen(vm: PlayerVM) {
+    val ctx = LocalContext.current
+    var sheet by remember { mutableStateOf<String?>(null) }
+    var showFolders by remember { mutableStateOf(false) }
+    val eq by AudioFx.state.collectAsState()
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        uri?.let { vm.exportBackup(it) }
+    }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { vm.importBackup(it) }
+    }
+    var confirmImport by remember { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        PmTopBar("Cài đặt")
+        // 1. Giao diện
+        Group(Icons.Rounded.Palette, "Giao diện") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Tối" to 1, "Sáng" to 2, "Theo máy" to 0).forEach { (label, mode) ->
+                    FilterChip(selected = vm.themeMode == mode, onClick = { vm.updateTheme(mode) }, label = { Text(label) })
+                }
+            }
+        }
+        // 2. Chất lượng phát nhạc
+        Group(Icons.Rounded.HighQuality, "Chất lượng phát nhạc") {
+            SwitchRow("Tiết kiệm dữ liệu", "Nghe YouTube bằng luồng âm thanh dung lượng thấp (bài tải về vẫn chất lượng cao nhất)",
+                vm.audioLowData) { vm.updateAudioLowData(it) }
+            SwitchRow("Tự phát bài liên quan", "Hết bài YouTube, tự phát bài YouTube đề xuất", vm.autoplay) { vm.updateAutoplay(it) }
+            Text("Chất lượng video mặc định", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(360, 480, 720, 1080).forEach { h ->
+                    FilterChip(selected = vm.videoQuality == h, onClick = { vm.changeVideoQuality(h) }, label = { Text("${h}p") })
+                }
+            }
+            Text("Gợi ý theo gu", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 10.dp))
+            Text(if (vm.tasteSummary.isNotBlank()) "Gu hiện tại: ${vm.tasteSummary}" else "Chưa đủ dữ liệu, hãy nghe thêm vài bài",
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = { vm.resetTaste() }) { Text("Xóa dữ liệu gợi ý") }
+        }
+        // 3. Tải xuống
+        Group(Icons.Rounded.Download, "Cài đặt tải xuống") {
+            InfoRow("Nhạc tải về", "Music/PlayMusic (M4A)")
+            InfoRow("Video tải về", "Movies/PlayMusic (MP4)")
+            Text("Bài tải về tự vào thư viện và nghe được offline. Nếu tìm kiếm hoặc tải bị lỗi do YouTube đổi, cập nhật công cụ yt-dlp:",
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+            OutlinedButton(onClick = { vm.updateYtdlp() }, enabled = !vm.updatingYtdlp, modifier = Modifier.padding(top = 6.dp)) {
+                Icon(Icons.Rounded.Refresh, null); Spacer(Modifier.width(8.dp))
+                Text(if (vm.updatingYtdlp) "Đang cập nhật…" else "Cập nhật yt-dlp")
+            }
+        }
+        // 4. Thư viện
+        Group(Icons.Rounded.LibraryMusic, "Thư viện") {
+            val all = vm.allSongs
+            InfoRow("Bài hát hiển thị", "${vm.library.size} / ${all.size}")
+            InfoRow("Tổng dung lượng nhạc", formatSize(all.sumOf { it.sizeBytes }))
+            InfoRow("Nhạc đã tải từ YouTube", "${all.count { it.downloaded }} bài • ${formatSize(all.filter { it.downloaded }.sumOf { it.sizeBytes })}")
+            InfoRow("Playlist / Yêu thích", "${vm.playlists.size} / ${vm.favoriteSongs.size}")
+            Text("Bỏ qua bài ngắn hơn", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(5, 10, 30, 60).forEach { s ->
+                    FilterChip(selected = vm.minDurationSec == s, onClick = { vm.updateMinDuration(s) }, label = { Text("$s giây") })
+                }
+            }
+            Row(Modifier.fillMaxWidth().clickable { showFolders = !showFolders }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Thư mục nhạc", style = MaterialTheme.typography.bodyLarge)
+                    Text("Bật/tắt thư mục hiển thị trong thư viện (ví dụ ẩn ghi âm, nhạc chuông)",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
+                Icon(if (showFolders) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
+            }
+            if (showFolders) vm.folderInfos().forEach { f ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Folder, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(f.path, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${f.count} bài • ${formatSize(f.sizeBytes)}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(checked = !f.hidden, onCheckedChange = { vm.toggleFolderHidden(f.path) })
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+                OutlinedButton(onClick = { vm.refreshLibrary(); vm.status = "Đã quét lại thư viện" }) { Text("Quét lại thư viện") }
+                TextButton(onClick = { vm.clearPlayHistory() }) { Text("Xóa lịch sử nghe") }
+            }
+        }
+        // 5. Equalizer
+        Group(Icons.Rounded.Equalizer, "Equalizer") {
+            Text(when { !eq.available -> "Chưa sẵn sàng (phát một bài để khởi động) hoặc máy không hỗ trợ"; eq.enabled -> "Đang bật"; else -> "Đang tắt" },
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedButton(onClick = { sheet = "eq" }, modifier = Modifier.padding(top = 6.dp)) { Text("Mở Equalizer") }
+        }
+        // 6. Hẹn giờ
+        Group(Icons.Rounded.Timer, "Hẹn giờ") {
+            SwitchRow("Giảm dần âm lượng", "Khi hẹn giờ theo phút, nhạc nhỏ dần trong 30 giây cuối", vm.sleepFade) { vm.updateSleepFade(it) }
+            OutlinedButton(onClick = { sheet = "timer" }, modifier = Modifier.padding(top = 4.dp)) { Text("Đặt hẹn giờ tắt nhạc") }
+        }
+        // 7. Sao lưu & phục hồi
+        Group(Icons.Rounded.CloudSync, "Sao lưu và phục hồi") {
+            Text("Lưu playlist, yêu thích, lịch sử, số lần nghe, gu nghe nhạc và cài đặt ra một file JSON (ví dụ lưu vào Drive hoặc bộ nhớ máy).",
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                Button(onClick = {
+                    exportLauncher.launch("PlayMusic-saoluu-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date()) + ".json")
+                }) { Icon(Icons.Rounded.Upload, null); Spacer(Modifier.width(6.dp)); Text("Sao lưu") }
+                OutlinedButton(onClick = { confirmImport = true }) { Icon(Icons.Rounded.Restore, null); Spacer(Modifier.width(6.dp)); Text("Phục hồi") }
+            }
+        }
+        // 8. Cập nhật ứng dụng
+        Group(Icons.Rounded.SystemUpdate, "Cập nhật ứng dụng") {
+            Text("App kiểm tra bản mới trên GitHub mỗi lần mở. Bản mới tải ngầm, bạn vẫn dùng app bình thường.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            vm.bgUpdate?.let { st ->
+                if (st.done) Button(onClick = { vm.installDownloaded() }, modifier = Modifier.padding(top = 8.dp)) { Text("Cài đặt bản ${st.version}") }
+                else {
+                    Text("Đang tải bản ${st.version}" + (st.progress?.let { " • ${(it * 100).toInt()}%" } ?: "…"),
+                        color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
+                    LinearProgressIndicator(progress = { st.progress ?: 0f }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+                }
+            }
+            Button(onClick = { vm.checkUpdate(silent = false) }, enabled = !vm.checkingUpdate, modifier = Modifier.padding(top = 8.dp)) {
+                Text(if (vm.checkingUpdate) "Đang kiểm tra…" else "Kiểm tra cập nhật")
+            }
+        }
+        // 9. Thông tin ứng dụng
+        Group(Icons.Rounded.Info, "Thông tin ứng dụng") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Image(painterResource(R.drawable.logo), null, Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)))
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text("PlayMusic", style = MaterialTheme.typography.titleMedium)
+                    Text("Phiên bản ${BuildConfig.VERSION_NAME}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Text("Trình phát nhạc cá nhân: nhạc offline và YouTube. Không quảng cáo, không tài khoản, dữ liệu lưu trên máy. Lời bài hát từ LRCLIB.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+            TextButton(onClick = {
+                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/truongnhatdangkhoa-ai/playmusic")))
+            }) { Text("Mã nguồn trên GitHub") }
+        }
+        Spacer(Modifier.height(20.dp))
+    }
+
+    when (sheet) {
+        "eq" -> EqualizerSheet { sheet = null }
+        "timer" -> TimerSheet(vm) { sheet = null }
+    }
+    if (confirmImport) AlertDialog(
+        onDismissRequest = { confirmImport = false },
+        title = { Text("Phục hồi từ bản sao lưu?") },
+        text = { Text("Dữ liệu hiện tại (playlist, yêu thích, lịch sử, cài đặt) sẽ được thay bằng dữ liệu trong file, rồi app tự khởi động lại. File nhạc không bị ảnh hưởng.") },
+        confirmButton = { TextButton(onClick = { confirmImport = false; importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }) { Text("Chọn file") } },
+        dismissButton = { TextButton(onClick = { confirmImport = false }) { Text("Hủy") } }
+    )
+}

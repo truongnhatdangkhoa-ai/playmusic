@@ -3,9 +3,12 @@ package com.playmusic.app.data.repository
 import com.playmusic.app.*
 import com.playmusic.app.data.local.*
 import com.playmusic.app.models.*
+import com.playmusic.app.player.*
 import com.playmusic.app.ui.components.*
+import com.playmusic.app.ui.home.*
 import com.playmusic.app.ui.library.*
 import com.playmusic.app.ui.player.*
+import com.playmusic.app.ui.settings.*
 import com.playmusic.app.ui.theme.*
 import com.playmusic.app.ui.youtube.*
 import kotlinx.coroutines.Dispatchers
@@ -139,14 +142,20 @@ object NewPipeSource {
     /** Tuổi (giây) của thông tin đã lưu, null nếu chưa có */
     fun cacheAgeSec(id: String): Long? = cache[id]?.let { (System.currentTimeMillis() - it.at) / 1000 }
 
-    private fun bestAudio(info: StreamInfo): AudioStream? {
+    /** true: chọn luồng âm thanh bitrate thấp để tiết kiệm dữ liệu khi nghe online */
+    @Volatile var preferLowData = false
+
+    private fun bestAudio(info: StreamInfo, forDownload: Boolean = false): AudioStream? {
         val prog = info.audioStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
-        return prog.filter { it.format == MediaFormat.M4A }.maxByOrNull { it.averageBitrate }
-            ?: prog.maxByOrNull { it.averageBitrate }
+        val m4a = prog.filter { it.format == MediaFormat.M4A }
+        if (preferLowData && !forDownload) {
+            return m4a.minByOrNull { it.averageBitrate } ?: prog.minByOrNull { it.averageBitrate }
+        }
+        return m4a.maxByOrNull { it.averageBitrate } ?: prog.maxByOrNull { it.averageBitrate }
     }
 
-    suspend fun audio(item: YtItem): AudioPick = withContext(Dispatchers.IO) {
-        val a = bestAudio(info(item.url)) ?: error("Không có luồng âm thanh")
+    suspend fun audio(item: YtItem, forDownload: Boolean = false): AudioPick = withContext(Dispatchers.IO) {
+        val a = bestAudio(info(item.url), forDownload) ?: error("Không có luồng âm thanh")
         AudioPick(a.content, if (a.format == MediaFormat.M4A) "m4a" else (a.format?.suffix ?: "webm"))
     }
 
