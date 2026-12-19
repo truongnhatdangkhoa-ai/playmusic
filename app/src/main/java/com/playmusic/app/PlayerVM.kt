@@ -81,6 +81,124 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     fun currentLocalSong(): Song? = current?.mediaId?.let { id -> library.firstOrNull { it.mediaId == id } }
     fun currentYtItem(): YtItem? = current?.mediaId?.takeIf { it.startsWith("yt:") }?.let { ytItems[it.removePrefix("yt:")] }
 
+    // ---- Gợi ý theo thói quen ----
+    val taste = Taste(prefs)
+    var recoSections by mutableStateOf<List<RecoSection>>(emptyList())
+    var loadingReco by mutableStateOf(false)
+    var tasteSummary by mutableStateOf("")
+    var autoplay by mutableStateOf(prefs.getBoolean("autoplay", true))
+        private set
+    fun updateAutoplay(on: Boolean) { autoplay = on; prefs.edit().putBoolean("autoplay", on).apply() }
+    private var recoBuiltAt = 0L
+    private var recoDirty = true
+
+    // bài đang theo dõi thời gian nghe
+    private var trackKey: String? = null
+    private var trackTitle = ""
+    private var trackArtist = ""
+    private var trackDur = 0L
+    private var trackPlayed = 0L
+
+    private fun updateTasteSummary() {
+        val parts = taste.topArtists(3) + taste.topTags(2)
+        tasteSummary = parts.joinToString(" · ")
+    }
+
+    /** Gọi mỗi 0,5 giây: cộng thời gian nghe, chốt khi chuyển bài. */
+    private fun trackTick() {
+        val c = controller ?: return
+        val mi = c.currentMediaItem
+        val key = mi?.mediaId
+        if (key != trackKey) {
+            finishTrack()
+            trackKey = key
+            trackTitle = mi?.mediaMetadata?.title?.toString() ?: ""
+            trackArtist = mi?.mediaMetadata?.artist?.toString() ?: ""
+            trackPlayed = 0L
+        }
+        if (c.isPlaying) trackPlayed += 500
+        if (c.duration > 0) trackDur = c.duration
+    }
+
+    private fun finishTrack() {
+        val key = trackKey ?: return
+        if (trackPlayed <= 0) return
+        val yt = if (key.startsWith("yt:")) ytItems[key.removePrefix("yt:")] else null
+        taste.record(trackTitle, trackArtist, trackPlayed, trackDur, yt)
+        trackPlayed = 0
+        recoDirty = true
+        updateTasteSummary()
+    }
+
+    /** Dựng các mục gợi ý: liên quan tới bài vừa nghe, theo ca sĩ hay nghe, theo thể loại thích. */
+    fun loadReco(force: Boolean = false) {
+        if (loadingReco) return
+        val fresh = System.currentTimeMillis() - recoBuiltAt < 20 * 60_000
+        if (!force && fresh && !recoDirty && recoSections.isNotEmpty()) return
+        // lấy thêm tên ca sĩ từ nhạc trên máy hay nghe nếu chưa có dữ liệu YouTube
+        updateTasteSummary()
+        viewModelScope.launch {
+            loadingReco = true
+            val heardIds = taste.heard.map { it.id }.toSet()
+            val used = HashSet<String>(heardIds)
+            fun pick(list: List<YtItem>, n: Int): List<YtItem> =
+                list.filter { used.add(it.id) }.take(n)
+            val out = ArrayList<RecoSection>()
+            try {
+                // 1) Dành cho bạn: trộn bài liên quan của 3 bài YouTube nghe gần nhất
+                val seeds = taste.heard.take(3)
+                if (seeds.isNotEmpty()) {
+                    val lists = seeds.map { s -> try { NewPipeSource.related(s) } catch (_: Exception) { emptyList() } }
+                    val mixed = ArrayList<YtItem>()
+                    for (i in 0 until 12) lists.forEach { l -> l.getOrNull(i)?.let { mixed += it } }
+                    pick(mixed, 20).takeIf { it.isNotEmpty() }?.let { out += RecoSection("Dành cho bạn", it) }
+                }
+                // 2) Theo ca sĩ hay nghe (cả nhạc trên máy)
+                for (a in taste.topArtists(3)) {
+                    val r = try { NewPipeSource.search(a) } catch (_: Exception) { emptyList() }
+                    pick(r, 12).takeIf { it.size >= 3 }?.let { out += RecoSection("Vì bạn hay nghe $a", it) }
+                }
+                // 3) Theo thể loại thích
+                for (t in taste.topTags(2)) {
+                    val r = try { NewPipeSource.search("nhạc $t hay nhất") } catch (_: Exception) { emptyList() }
+                    pick(r, 12).takeIf { it.size >= 3 }?.let { out += RecoSection("$t bạn thích", it) }
+                }
+                recoSections = out
+                recoBuiltAt = System.currentTimeMillis()
+                recoDirty = false
+                out.firstOrNull()?.items?.take(2)?.forEach { YouTube.prefetch(ctx, it) }
+            } finally {
+                loadingReco = false
+            }
+        }
+    }
+
+    fun resetTaste() {
+        taste.clear()
+        recoSections = emptyList()
+        tasteSummary = ""
+        recoDirty = true
+        status = "Đã xóa dữ liệu gợi ý, app sẽ học lại từ đầu"
+    }
+
+    /** Hết bài YouTube: tự phát bài liên quan chưa nghe (như YouTube). */
+    private fun autoplayNext() {
+        val item = currentYtItem() ?: return
+        viewModelScope.launch {
+            val heard = taste.heard.take(30).map { it.id }.toSet() + item.id
+            val next = try { NewPipeSource.related(item) } catch (_: Exception) { emptyList() }
+                .firstOrNull { it.id !in heard && it.durationSec in 60..900 }
+            if (next != null) {
+                status = "Tự phát tiếp: ${next.title}"
+                playYoutube(next, source = "Tự phát tiếp")
+            }
+        }
+    }
+
+    /** Video liên quan cho màn hình xem video */
+    var videoRelated by mutableStateOf<List<YtItem>>(emptyList())
+    private var videoWatchStart = 0L
+
     // Playlist riêng
     var playlists by mutableStateOf<List<Playlist>>(emptyList())
 
@@ -227,6 +345,9 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         videoError = null
         videoLabel = ""
         videoJob = viewModelScope.launch {
+            launch {
+                videoRelated = try { NewPipeSource.related(item).take(20) } catch (_: Exception) { emptyList() }
+            }
             try {
                 val pick = NewPipeSource.video(item, videoQuality)
                 videoLabel = pick.label
@@ -260,7 +381,20 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     private var ytSource = ""
     private var ytFirstError: String? = null
 
+    /** Ghi nhận thời gian xem video vào gu */
+    private fun recordVideo() {
+        val v = videoItem ?: return
+        val p = videoPlayer ?: return
+        val watched = p.currentPosition
+        if (watched > 0) {
+            taste.record(v.title, v.channel, watched, p.duration.coerceAtLeast(0), v)
+            recoDirty = true
+            updateTasteSummary()
+        }
+    }
+
     fun openVideo(item: YtItem) {
+        if (videoItem != null && videoItem?.id != item.id) recordVideo()
         controller?.pause()
         videoMinimized = false
         if (videoItem?.id != item.id || videoPlayer == null) {
@@ -272,6 +406,8 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     }
 
     fun closeVideo() {
+        recordVideo()
+        videoRelated = emptyList()
         videoJob?.cancel()
         videoPlayer?.release()
         videoPlayer = null
@@ -289,6 +425,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
 
     init {
         playlists = loadPlaylists()
+        updateTasteSummary()
         val token = SessionToken(app, ComponentName(app, PlayerService::class.java))
         val future = MediaController.Builder(app, token).buildAsync()
         future.addListener({
@@ -329,6 +466,14 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
                     }
                     sync(events.contains(Player.EVENT_TIMELINE_CHANGED))
                     if (events.contains(Player.EVENT_TIMELINE_CHANGED)) saveQueue()
+                    if (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) && player.playbackState == Player.STATE_ENDED &&
+                        autoplay && player.repeatMode == Player.REPEAT_MODE_OFF &&
+                        player.currentMediaItem?.mediaId?.startsWith("yt:") == true && !player.hasNextMediaItem()
+                    ) {
+                        trackPlayed += 0
+                        finishTrack()
+                        autoplayNext()
+                    }
                     if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) player.currentMediaItem?.mediaId?.let { pushRecent(it) }
                     if (events.containsAny(
                             Player.EVENT_MEDIA_ITEM_TRANSITION,
@@ -349,6 +494,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
                     positionMs = it.currentPosition
                     durationMs = it.duration.coerceAtLeast(0L)
                 }
+                trackTick()
                 if (++ticks % 10 == 0 && isPlaying) savePosition()
                 if (ticks % 2 == 0) refreshBgUpdate()
                 delay(500)
@@ -491,9 +637,9 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
 
     private fun sec(ms: Long) = "%.1f giây".format(ms / 1000f).replace('.', ',')
 
-    fun playYoutube(item: YtItem) {
+    fun playYoutube(item: YtItem, source: String = "YouTube") {
         videoPlayer?.pause()
-        setSource("YouTube")
+        setSource(source)
         ytAttempts.remove(item.id)
         ytClickAt = android.os.SystemClock.elapsedRealtime()
         startYoutube(item, useYtdlp = false, reason = null)

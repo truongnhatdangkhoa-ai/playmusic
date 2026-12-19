@@ -132,10 +132,80 @@ fun YouTubeScreen(vm: PlayerVM) {
     }
 }
 
+/** Thẻ gợi ý kiểu YouTube: ảnh lớn, bấm để nghe, nút nhỏ để xem video. */
+@Composable
+private fun RecoCard(vm: PlayerVM, item: YtItem, source: String) {
+    Column(Modifier.width(176.dp).clickable { vm.playYoutube(item, source) }) {
+        Box {
+            AsyncImage(
+                model = item.thumbnail, contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = Modifier.width(176.dp).height(99.dp).clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+            )
+            Text(
+                formatTime(item.durationSec * 1000), color = androidx.compose.ui.graphics.Color.White,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
+                    .clip(RoundedCornerShape(4.dp)).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.7f))
+                    .padding(horizontal = 4.dp, vertical = 1.dp)
+            )
+            IconButton(
+                onClick = { vm.openVideo(item) },
+                modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(32.dp)
+                    .clip(CircleShape).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f))
+            ) { Icon(Icons.Rounded.OndemandVideo, "Xem video", Modifier.size(18.dp), tint = androidx.compose.ui.graphics.Color.White) }
+            if (vm.loadingStream == item.id) {
+                CircularProgressIndicator(Modifier.align(Alignment.Center).size(28.dp), strokeWidth = 3.dp)
+            }
+        }
+        Text(item.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 6.dp))
+        Text(item.channel, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 @Composable
 private fun YouTubeHome(vm: PlayerVM) {
-    androidx.compose.runtime.LaunchedEffect(Unit) { vm.loadPopular() }
+    androidx.compose.runtime.LaunchedEffect(Unit) { vm.loadPopular(); vm.loadReco() }
     LazyColumn(Modifier.fillMaxSize()) {
+        // ---- Gợi ý theo thói quen ----
+        item(key = "r_head") {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Gợi ý cho bạn", style = MaterialTheme.typography.titleLarge,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                    Text(
+                        if (vm.tasteSummary.isNotBlank()) "Gu của bạn: ${vm.tasteSummary}"
+                        else "Nghe vài bài, app sẽ học gu của bạn để gợi ý",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                }
+                IconButton(onClick = { vm.loadReco(force = true) }, enabled = !vm.loadingReco) {
+                    Icon(Icons.Rounded.Refresh, "Làm mới gợi ý")
+                }
+            }
+        }
+        if (vm.loadingReco && vm.recoSections.isEmpty()) {
+            item(key = "r_loading") { LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp)) }
+        }
+        vm.recoSections.forEachIndexed { si, sec ->
+            item(key = "r_t_$si") {
+                Text(sec.title, style = MaterialTheme.typography.titleMedium,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                    modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 8.dp))
+            }
+            item(key = "r_l_$si") {
+                androidx.compose.foundation.lazy.LazyRow(
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(sec.items.size) { i -> RecoCard(vm, sec.items[i], sec.title) }
+                }
+            }
+        }
         if (vm.history.isNotEmpty()) {
             item(key = "h_title") {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp),
@@ -245,6 +315,16 @@ fun SettingsScreen(vm: PlayerVM) {
                     FilterChip(selected = vm.themeMode == mode, onClick = { vm.updateTheme(mode) }, label = { Text(label) })
                 }
             }
+        }
+        SettingCard("Gợi ý và tự phát", "App học gu từ những bài bạn nghe và video bạn xem (ca sĩ, thể loại) để gợi ý ở tab YouTube. Dữ liệu chỉ lưu trên máy.") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Hết bài YouTube tự phát bài liên quan", Modifier.weight(1f))
+                androidx.compose.material3.Switch(checked = vm.autoplay, onCheckedChange = { vm.updateAutoplay(it) })
+            }
+            if (vm.tasteSummary.isNotBlank()) {
+                Text("Gu hiện tại: ${vm.tasteSummary}", color = MaterialTheme.colorScheme.secondary)
+            }
+            OutlinedButton(onClick = { vm.resetTaste() }) { Text("Xóa dữ liệu gợi ý") }
         }
         SettingCard("Cập nhật ứng dụng", "App kiểm tra bản mới trên GitHub mỗi lần mở. Bản mới tải ngầm, bạn vẫn dùng app bình thường.") {
             vm.bgUpdate?.let { st ->

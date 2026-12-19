@@ -97,6 +97,16 @@ object NewPipeSource {
         }
     }
 
+    /** Bài/video liên quan mà YouTube đề xuất cho một bài (như cột "Tiếp theo" của YouTube). */
+    suspend fun related(item: YtItem): List<YtItem> = withContext(Dispatchers.IO) {
+        val info = info(item.url)
+        info.relatedItems.filterIsInstance<StreamInfoItem>().mapNotNull { s ->
+            val id = idOf(s.url) ?: return@mapNotNull null
+            if (s.duration <= 0) return@mapNotNull null // bỏ phát trực tiếp
+            toItem(id, s.name, s.uploaderName, s.duration)
+        }
+    }
+
     /** Gợi ý từ khóa khi đang gõ (giống ô tìm kiếm YouTube). */
     suspend fun suggestions(q: String): List<String> = withContext(Dispatchers.IO) {
         ensureInit()

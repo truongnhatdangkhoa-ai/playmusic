@@ -189,6 +189,29 @@ fun VideoScreen(vm: PlayerVM, item: YtItem) {
             if (vp != null && vp >= 0f) {
                 LinearProgressIndicator(progress = { vp / 100f }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
             }
+            if (vm.videoRelated.isNotEmpty()) {
+                Text("Video liên quan", style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
+                vm.videoRelated.forEach { r ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { vm.openVideo(r) }.padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        coil.compose.AsyncImage(
+                            model = r.thumbnail, contentDescription = null,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier.width(144.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(r.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                            Text("${r.channel} · ${formatTime(r.durationSec * 1000)}", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
             Text(
                 "Bấm mũi tên xuống hoặc nút Back để thu nhỏ video và tìm video khác. Bấm nút ⛶ trên video để xem ngang toàn màn hình (kể cả khi máy đang khóa xoay). Video tải về lưu ở Movies/PlayMusic.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
