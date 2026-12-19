@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Search
@@ -168,7 +169,18 @@ fun AppRoot(vm: PlayerVM) {
             BackHandler { showNow = false }
             NowPlayingScreen(vm) { showNow = false }
         }
-        vm.videoItem?.let { v -> VideoScreen(vm, v) { vm.closeVideo() } }
+        vm.videoItem?.let { v ->
+            if (vm.videoMinimized) {
+                MiniVideo(
+                    vm, v,
+                    Modifier.align(androidx.compose.ui.Alignment.BottomEnd)
+                        .navigationBarsPadding()
+                        .padding(end = 12.dp, bottom = if (vm.current != null) 190.dp else 96.dp)
+                )
+            } else {
+                VideoScreen(vm, v)
+            }
+        }
     }
 
     vm.update?.let { info ->

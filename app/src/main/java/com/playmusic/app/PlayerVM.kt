@@ -130,7 +130,6 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     val downloads = mutableStateMapOf<String, Float>() // 0..100 đang tải, -1 đã xong
     var loadingStream by mutableStateOf<String?>(null)
     var videoItem by mutableStateOf<YtItem?>(null)
-    var videoPosition = 0L
     var videoQuality by mutableIntStateOf(prefs.getInt("video_q", 480))
         private set
     /** Tiến độ tải video theo mã bài: 0..100, -1 đã xong */
@@ -155,7 +154,71 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun changeVideoQuality(h: Int) { videoQuality = h; prefs.edit().putInt("video_q", h).apply() }
+    fun changeVideoQuality(h: Int) {
+        if (h == videoQuality) return
+        videoQuality = h
+        prefs.edit().putInt("video_q", h).apply()
+        videoItem?.let { loadVideo(it, keepPosition = true) }
+    }
+
+    // ---- Trình phát video dùng chung cho màn hình lớn và khung thu nhỏ ----
+    var videoMinimized by mutableStateOf(false)
+    var videoError by mutableStateOf<String?>(null)
+    var videoLabel by mutableStateOf("")
+    var videoPlaying by mutableStateOf(false)
+    var videoPlayer: androidx.media3.exoplayer.ExoPlayer? = null
+        private set
+    private var videoJob: kotlinx.coroutines.Job? = null
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun ensureVideoPlayer(): androidx.media3.exoplayer.ExoPlayer =
+        videoPlayer ?: androidx.media3.exoplayer.ExoPlayer.Builder(ctx)
+            .setLoadControl(
+                androidx.media3.exoplayer.DefaultLoadControl.Builder()
+                    .setBufferDurationsMs(20_000, 60_000, 2_000, 4_000)
+                    .build()
+            )
+            .build().also { p ->
+                p.addListener(object : Player.Listener {
+                    override fun onIsPlayingChanged(isPlaying: Boolean) { videoPlaying = isPlaying }
+                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                        videoError = "Lỗi phát video: ${error.errorCodeName.removePrefix("ERROR_CODE_")}"
+                    }
+                })
+                videoPlayer = p
+            }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun loadVideo(item: YtItem, keepPosition: Boolean) {
+        val p = ensureVideoPlayer()
+        val resumeAt = if (keepPosition && p.mediaItemCount > 0) p.currentPosition else 0L
+        videoJob?.cancel()
+        videoError = null
+        videoLabel = ""
+        videoJob = viewModelScope.launch {
+            try {
+                val pick = NewPipeSource.video(item, videoQuality)
+                videoLabel = pick.label
+                val factory = androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(YtRequest.factory(ctx))
+                val v = factory.createMediaSource(MediaItem.fromUri(pick.videoUrl))
+                val source = if (pick.audioUrl != null)
+                    androidx.media3.exoplayer.source.MergingMediaSource(v, factory.createMediaSource(MediaItem.fromUri(pick.audioUrl)))
+                else v
+                p.setMediaSource(source)
+                p.prepare()
+                if (resumeAt > 0) p.seekTo(resumeAt)
+                p.playWhenReady = true
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                videoError = "Không mở được video: ${e.message?.take(150)}"
+            }
+        }
+    }
+
+    fun toggleVideoPlay() { videoPlayer?.let { if (it.isPlaying) it.pause() else it.play() } }
+    fun minimizeVideo() { videoMinimized = true }
+    fun expandVideo() { videoMinimized = false }
     private val ytItems = HashMap<String, YtItem>()
     private val ytAttempts = HashMap<String, Int>()
     /** Đo thời gian nghe thử, hiện ở thanh phát để biết chỗ chậm */
@@ -168,10 +231,23 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
 
     fun openVideo(item: YtItem) {
         controller?.pause()
-        if (videoItem?.id != item.id) videoPosition = 0L
-        videoItem = item
+        videoMinimized = false
+        if (videoItem?.id != item.id || videoPlayer == null) {
+            videoItem = item
+            loadVideo(item, keepPosition = false)
+        } else {
+            videoPlayer?.play()
+        }
     }
-    fun closeVideo() { videoItem = null }
+
+    fun closeVideo() {
+        videoJob?.cancel()
+        videoPlayer?.release()
+        videoPlayer = null
+        videoPlaying = false
+        videoItem = null
+        videoMinimized = false
+    }
 
     // Thông báo và cập nhật
     var status by mutableStateOf<String?>(null)
@@ -372,6 +448,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     // ---- Điều khiển phát ----
     fun playList(list: List<Song>, index: Int, shuffleMode: Boolean? = null) {
         val c = controller ?: return
+        videoPlayer?.pause()
         if (list.isEmpty()) return
         shuffleMode?.let { applyShuffle(it) }
         c.setMediaItems(list.map { it.toMediaItem() }, index.coerceIn(0, list.lastIndex), 0L)
@@ -382,6 +459,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     private fun sec(ms: Long) = "%.1f giây".format(ms / 1000f).replace('.', ',')
 
     fun playYoutube(item: YtItem) {
+        videoPlayer?.pause()
         ytAttempts.remove(item.id)
         ytClickAt = android.os.SystemClock.elapsedRealtime()
         startYoutube(item, useYtdlp = false, reason = null)
@@ -653,6 +731,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     fun dismissUpdate() { update = null }
 
     override fun onCleared() {
+        videoPlayer?.release()
         controller?.release()
         super.onCleared()
     }
