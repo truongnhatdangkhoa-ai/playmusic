@@ -128,13 +128,13 @@ fun LibraryScreen(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
         when {
             sub.startsWith("pl:") -> {
                 val p = vm.playlists.firstOrNull { it.id == sub.removePrefix("pl:") }
-                if (p == null) vm.libSub = null else PlaylistDetail(vm, p) { vm.libSub = null }
+                if (p == null) SideEffect { vm.libSub = null } else PlaylistDetail(vm, p) { vm.libSub = null }
             }
             sub == "smart:recent" -> SmartList(vm, "Nghe gần đây", vm.recentSongs) { vm.libSub = null }
             sub == "smart:most" -> SmartList(vm, "Nghe nhiều nhất", vm.mostPlayed(), showCounts = true) { vm.libSub = null }
             sub == "smart:new" -> SmartList(vm, "Mới thêm", vm.newlyAdded()) { vm.libSub = null }
             sub == "smart:mix" -> SmartList(vm, "Smart Mix", remember { vm.smartMixLocal() }) { vm.libSub = null }
-            else -> vm.libSub = null
+            else -> SideEffect { vm.libSub = null }
         }
         return
     }

@@ -1,21 +1,49 @@
 # PlayMusic
 
-Ứng dụng Android nghe nhạc cá nhân: phát nhạc có sẵn trên máy, tìm và nghe thử bài trên YouTube, tải âm thanh về nghe offline.
+Trình phát nhạc cá nhân cho Android: nhạc offline trên máy và YouTube. Không quảng cáo, không tài khoản, dữ liệu lưu trên máy.
 
 ## Tính năng
-- Thư viện nhạc trên máy, tab "Đã tải" cho bài lấy từ YouTube (lưu ở `Music/PlayMusic`)
-- Playlist riêng (tạo, đổi tên, xóa, thêm/bớt bài); mở lại app nối tiếp bài và vị trí đang nghe
-- Phát theo thứ tự hoặc ngẫu nhiên, lặp danh sách/một bài, hàng đợi
-- Hẹn giờ tắt nhạc (theo phút hoặc sau bài hiện tại)
-- Nghe nền, điều khiển từ thông báo; tự tạm dừng khi có cuộc gọi và phát lại khi hết cuộc gọi
-- Tìm kiếm YouTube hoặc dán link; nghe thử và tải về (yt-dlp, có nút cập nhật trong app)
-- Tự kiểm tra và cài bản mới từ [Releases](../../releases)
+**Giao diện** (tím hiện đại, sáng/tối): Trang chủ, Thư viện, YouTube, Cài đặt; trình phát với đĩa than xoay và cần đọc.
+
+**Nhạc trên máy**
+- Thư viện 5 tab: Bài hát, Playlist, Đã tải, Yêu thích, Lịch sử; tìm kiếm, sắp xếp (tên, nghệ sĩ, thời lượng, mới thêm)
+- Menu từng bài: phát tiếp theo, thêm vào hàng đợi, yêu thích, thêm vào playlist, xóa khỏi máy
+- Playlist thông minh: Smart Mix, Nghe gần đây, Nghe nhiều nhất, Mới thêm
+- Tìm kiếm toàn thư viện (bài, ca sĩ, album, thư mục, playlist)
+- Quản lý thư mục (ẩn/hiện), bỏ qua bài ngắn, thống kê dung lượng
+- Nhớ bài và vị trí đang nghe
+
+**Trình phát**
+- Phát nền, điều khiển từ thông báo, màn hình khóa và widget màn hình chính
+- Tự dừng khi có cuộc gọi; ngẫu nhiên, lặp, hàng đợi
+- Equalizer (kiểu âm có sẵn, chỉnh từng dải, tăng âm trầm)
+- Lời bài hát đồng bộ (LRC) từ LRCLIB, chạm dòng để tua
+- Hẹn giờ: theo phút, hết bài, sau N bài; giảm dần âm lượng
+- Chế độ lái xe (nút lớn, màn hình luôn sáng)
+
+**YouTube**
+- Tìm kiếm, dán link, gợi ý từ khóa, lịch sử tìm
+- Nghe thử, tải âm thanh (có tiến độ và nút hủy), xem video 360p–1080p, thu nhỏ video, tải video
+- Gợi ý theo gu nghe, tự phát bài liên quan, Mix YouTube, danh sách theo tâm trạng
+
+**Khác**: sao lưu/phục hồi ra file JSON; tự cập nhật từ [Releases](../../releases) (tải ngầm).
 
 ## Cài đặt
-Tải `PlayMusic.apk` ở mục Releases rồi cài. Các bản sau cài đè trực tiếp từ trong app (Cài đặt, Kiểm tra cập nhật).
+Tải `PlayMusic.apk` ở mục Releases rồi cài. Các bản sau cập nhật trong app (Cài đặt → Cập nhật ứng dụng).
+
+## Mã nguồn
+```
+app/src/main/java/com/playmusic/app/
+  MainActivity, PlayerVM, PlayerService (+SleepTimer), PlayerWidget, UpdateReceiver, PlayMusicApp
+  models/            Song, YtItem, Playlist, ...
+  data/local/        LocalLibrary, LibraryStore, Taste, MusicSaver, Backup
+  data/repository/   NewPipeSource, YouTube (yt-dlp), YtDataSource, ChunkedDataSource, VideoDownloader, Updater, Lyrics
+  player/            AudioFx (Equalizer)
+  ui/theme|components|home|library|player|youtube|settings
+```
 
 ## Build
-Mỗi lần push lên `main`, GitHub Actions build APK và tạo Release mới (`v1.0.N`). Tự build: `gradle :app:assembleRelease`.
+Mỗi lần push lên `main`, GitHub Actions build APK và tạo Release (`v1.0.N`). Tự build: `gradle :app:assembleRelease`.
 
 ## Lưu ý
-Dự án dùng cá nhân. Tải âm thanh từ YouTube trái điều khoản của YouTube; người dùng tự chịu trách nhiệm. Không đưa nhạc hay nội dung tải về vào repo.
+Dự án dùng cá nhân. Tải nội dung từ YouTube trái điều khoản của YouTube; người dùng tự chịu trách nhiệm. Khóa ký APK nằm trong repo để các bản cài đè được lên nhau.

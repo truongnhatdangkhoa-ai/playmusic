@@ -58,3 +58,10 @@ Tên hiển thị app, biểu tượng, chi tiết bố cục.
 - APK ký bằng khóa cố định `keystore/playmusic.jks` đặt trong repo (mật khẩu nằm trong `app/build.gradle.kts`), để bản mới cài đè lên bản cũ. Chấp nhận vì app dùng cá nhân; ai có khóa cũng ký được APK cùng chữ ký, nhưng app chỉ lấy bản từ Releases của repo này.
 - Android không cho app tự cài ngầm: khi có bản mới, người dùng bấm "Cập nhật" rồi xác nhận cài trong hộp thoại của hệ thống (lần đầu cần bật "cho phép cài từ nguồn này").
 - Nghe nền dùng ExoPlayer trong MediaSessionService, phát tiếp khi tắt màn hình, tự dừng/phát lại theo cuộc gọi.
+
+## Thiết kế lại PlayMusic (2026-12-19)
+Người dùng duyệt kế hoạch 5 giai đoạn, làm một lượt rồi tự phát hành. Quyết định: logo mới hài hòa (đĩa than tím, nút phát), giữ đĩa than xoay (thêm cần đọc), lời bài hát từ LRCLIB.
+- Bảng màu: nền #101014, bề mặt #1C1C25, thẻ #252532, chính #B66CFF, phụ #8C65FF; có giao diện sáng tương ứng.
+- 4 tab: Trang chủ, Thư viện (Bài hát/Playlist/Đã tải/Yêu thích/Lịch sử), YouTube, Cài đặt (9 nhóm).
+- Dữ liệu mới thêm khóa mới (play_counts, play_history, hidden_folders, min_dur_s, song_sort, eq_*, sleep_fade, audio_low), không đổi khóa cũ; lịch sử ban đầu lấy từ "recent".
+- Không làm: crossfade, cân bằng âm lượng (cần 2 trình phát song song, rủi ro cho phát nền/thông báo), sửa metadata (Android hỏi quyền từng file).
