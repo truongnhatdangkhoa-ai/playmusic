@@ -133,6 +133,28 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     var videoPosition = 0L
     var videoQuality by mutableIntStateOf(prefs.getInt("video_q", 480))
         private set
+    /** Tiến độ tải video theo mã bài: 0..100, -1 đã xong */
+    val videoDownloads = mutableStateMapOf<String, Float>()
+
+    fun downloadVideo(item: YtItem) {
+        val cur = videoDownloads[item.id]
+        if (cur != null && cur >= 0f) return
+        videoDownloads[item.id] = 0f
+        val q = videoQuality
+        status = "Đang tải video ${q}p: ${item.title}"
+        viewModelScope.launch {
+            try {
+                val label = VideoDownloader.download(ctx, item, q) { videoDownloads[item.id] = it }
+                videoDownloads[item.id] = -1f
+                status = "Đã tải video ($label) vào Movies/PlayMusic"
+            } catch (e: Exception) {
+                videoDownloads.remove(item.id)
+                NewPipeSource.forget(item.id)
+                status = "Tải video thất bại: ${e.message?.take(120)}"
+            }
+        }
+    }
+
     fun changeVideoQuality(h: Int) { videoQuality = h; prefs.edit().putInt("video_q", h).apply() }
     private val ytItems = HashMap<String, YtItem>()
     private val ytAttempts = HashMap<String, Int>()

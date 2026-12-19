@@ -175,8 +175,29 @@ fun VideoScreen(vm: PlayerVM, item: YtItem, onClose: () -> Unit) {
                     Text("Tải nhạc")
                 }
             }
+            val vp = vm.videoDownloads[item.id]
+            OutlinedButton(
+                onClick = { vm.downloadVideo(item) },
+                enabled = vp == null,
+                modifier = Modifier.padding(top = 10.dp)
+            ) {
+                Icon(Icons.Rounded.Download, null)
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    when {
+                        vp == null -> "Tải video ${quality}p"
+                        vp < 0f -> "Đã tải video"
+                        else -> "Đang tải video ${vp.toInt()}%"
+                    }
+                )
+            }
+            if (vp != null && vp >= 0f) {
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { vp / 100f }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+                )
+            }
             Text(
-                "Xoay ngang điện thoại để xem toàn màn hình.",
+                "Xoay ngang điện thoại để xem toàn màn hình. Video tải về lưu ở Movies/PlayMusic, xem bằng thư viện ảnh.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(top = 16.dp)
