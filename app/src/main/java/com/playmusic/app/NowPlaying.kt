@@ -52,6 +52,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.OndemandVideo
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -91,8 +100,12 @@ fun MiniPlayer(vm: PlayerVM, onOpen: () -> Unit) {
                         color = cs.secondary, style = MaterialTheme.typography.labelSmall)
                 }
             }
-            IconButton(onClick = { vm.previous() }, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Rounded.SkipPrevious, "Bài trước", Modifier.size(32.dp), tint = cs.onSurface)
+            vm.currentLocalSong()?.let { song ->
+                val fav = vm.isFavorite(song.mediaId)
+                IconButton(onClick = { vm.toggleFavorite(song.mediaId) }, modifier = Modifier.size(48.dp)) {
+                    Icon(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Yêu thích",
+                        Modifier.size(28.dp), tint = if (fav) Pink else cs.onSurface)
+                }
             }
             IconButton(
                 onClick = { vm.togglePlay() },
@@ -127,98 +140,141 @@ fun NowPlayingScreen(vm: PlayerVM, onClose: () -> Unit) {
     val dur = vm.durationMs.coerceAtLeast(1L)
     val timerActive = remaining != null || endOfTrack
 
-    Column(
-        Modifier
-            .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background)
-            .background(Brush.verticalGradient(listOf(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.30f), MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.background)))
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onClose, modifier = Modifier.size(52.dp)) { Icon(Icons.Rounded.KeyboardArrowDown, "Đóng", Modifier.size(36.dp)) }
-            Text("Đang phát", Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
-            IconButton(onClick = { showQueue = true }, modifier = Modifier.size(52.dp)) { Icon(Icons.Rounded.QueueMusic, "Hàng đợi", Modifier.size(30.dp)) }
+    var addTo by remember { mutableStateOf<Song?>(null) }
+    val song = vm.currentLocalSong()
+    val ytItem = vm.currentYtItem()
+    val isYt = item?.mediaId?.startsWith("yt:") == true
+    val white = Color.White
+    val dim = Color.White.copy(alpha = 0.65f)
+
+    Box(Modifier.fillMaxSize().background(Color(0xFF0B0E1E))) {
+        // nền: ảnh bìa phóng to, làm mờ và tối lại
+        if (item != null) {
+            SongArt(
+                item.localConfiguration?.uri, md?.artworkUri,
+                Modifier.fillMaxSize().blur(60.dp).alpha(0.55f), 0.dp
+            )
         }
-        Spacer(Modifier.weight(0.4f))
-        VinylDisc(item?.localConfiguration?.uri, md?.artworkUri, vm.isPlaying, Modifier.fillMaxWidth(0.86f))
-        Spacer(Modifier.weight(0.4f))
-        Text(
-            md?.title?.toString() ?: "Chưa phát bài nào", maxLines = 2, overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center, style = MaterialTheme.typography.titleLarge
-        )
-        Text(
-            md?.artist?.toString() ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp)
-        )
-        Spacer(Modifier.height(20.dp))
-        Slider(
-            value = drag ?: (vm.positionMs.toFloat() / dur).coerceIn(0f, 1f),
-            onValueChange = { drag = it },
-            onValueChangeFinished = { drag?.let { vm.seekTo((it * dur).toLong()) }; drag = null },
-            colors = SliderDefaults.colors(thumbColor = MaterialTheme.colorScheme.primary, activeTrackColor = MaterialTheme.colorScheme.primary)
-        )
-        Row(Modifier.fillMaxWidth()) {
-            Text(formatTime(((drag ?: 0f) * dur).toLong().takeIf { drag != null } ?: vm.positionMs),
-                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-            Spacer(Modifier.weight(1f))
-            Text(formatTime(vm.durationMs), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-        }
-        Spacer(Modifier.height(12.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { vm.toggleShuffle() }, modifier = Modifier.size(56.dp)) {
-                Icon(Icons.Rounded.Shuffle, "Ngẫu nhiên", Modifier.size(30.dp),
-                    tint = if (vm.shuffle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            IconButton(onClick = { vm.previous() }, modifier = Modifier.size(64.dp)) { Icon(Icons.Rounded.SkipPrevious, "Bài trước", Modifier.size(46.dp)) }
-            IconButton(
-                onClick = { vm.togglePlay() },
-                modifier = Modifier.size(84.dp).clip(CircleShape).background(WarmBrush)
-            ) {
-                Icon(if (vm.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Phát/Tạm dừng", Modifier.size(48.dp), tint = Color.Black)
-            }
-            IconButton(onClick = { vm.next() }, modifier = Modifier.size(64.dp)) { Icon(Icons.Rounded.SkipNext, "Bài kế", Modifier.size(46.dp)) }
-            IconButton(onClick = { vm.cycleRepeat() }, modifier = Modifier.size(56.dp)) {
-                Icon(
-                    if (vm.repeat == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                    "Lặp lại", Modifier.size(30.dp),
-                    tint = if (vm.repeat != Player.REPEAT_MODE_OFF) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            (if (vm.shuffle) "Phát ngẫu nhiên" else "Phát theo thứ tự") + when (vm.repeat) {
-                Player.REPEAT_MODE_ALL -> " · lặp danh sách"
-                Player.REPEAT_MODE_ONE -> " · lặp một bài"
-                else -> ""
-            },
-            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall
-        )
-        Spacer(Modifier.height(10.dp))
-        Row(
-            Modifier
-                .clip(RoundedCornerShape(50))
-                .background(if (timerActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceVariant)
-                .clickable { showTimer = true }
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+            listOf(Color.Black.copy(alpha = 0.30f), Color.Black.copy(alpha = 0.45f), Color(0xFF0B0E1E))
+        )))
+        Column(
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Icon(Icons.Rounded.Timer, null, tint = if (timerActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.width(8.dp))
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onClose, modifier = Modifier.size(52.dp)) {
+                    Icon(Icons.Rounded.KeyboardArrowDown, "Đóng", Modifier.size(36.dp), tint = white)
+                }
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("PHÁT TỪ", color = dim, style = MaterialTheme.typography.labelMedium,
+                        letterSpacing = androidx.compose.ui.unit.TextUnit(2f, androidx.compose.ui.unit.TextUnitType.Sp))
+                    Text(vm.playSource, color = white, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                }
+                if (ytItem != null) {
+                    IconButton(onClick = { onClose(); vm.openVideo(ytItem) }, modifier = Modifier.size(52.dp)) {
+                        Icon(Icons.Rounded.OndemandVideo, "Xem video", tint = white)
+                    }
+                } else Spacer(Modifier.size(52.dp))
+            }
+            Spacer(Modifier.weight(0.5f))
+            VinylDisc(item?.localConfiguration?.uri, md?.artworkUri, vm.isPlaying, Modifier.fillMaxWidth(0.84f))
+            Spacer(Modifier.weight(0.5f))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.size(48.dp))
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(md?.title?.toString() ?: "Chưa phát bài nào", maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center, color = white,
+                        style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(md?.artist?.toString() ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = dim, modifier = Modifier.padding(top = 4.dp))
+                }
+                if (song != null) {
+                    val fav = vm.isFavorite(song.mediaId)
+                    IconButton(onClick = { vm.toggleFavorite(song.mediaId) }, modifier = Modifier.size(48.dp)) {
+                        Icon(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Yêu thích",
+                            Modifier.size(30.dp), tint = if (fav) Pink else white)
+                    }
+                } else Spacer(Modifier.size(48.dp))
+            }
+            Spacer(Modifier.height(18.dp))
+            Slider(
+                value = drag ?: (vm.positionMs.toFloat() / dur).coerceIn(0f, 1f),
+                onValueChange = { drag = it },
+                onValueChangeFinished = { drag?.let { vm.seekTo((it * dur).toLong()) }; drag = null },
+                colors = SliderDefaults.colors(thumbColor = Cyan, activeTrackColor = Cyan, inactiveTrackColor = white.copy(alpha = 0.25f))
+            )
+            Row(Modifier.fillMaxWidth()) {
+                Text(formatTime(drag?.let { (it * dur).toLong() } ?: vm.positionMs), color = dim, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.weight(1f))
+                Text(formatTime(vm.durationMs), color = dim, style = MaterialTheme.typography.bodySmall)
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { vm.toggleShuffle() }, modifier = Modifier.size(56.dp)) {
+                    Icon(Icons.Rounded.Shuffle, "Ngẫu nhiên", Modifier.size(30.dp), tint = if (vm.shuffle) Cyan else white)
+                }
+                IconButton(onClick = { vm.previous() }, modifier = Modifier.size(64.dp)) {
+                    Icon(Icons.Rounded.SkipPrevious, "Bài trước", Modifier.size(48.dp), tint = white)
+                }
+                Box(
+                    Modifier.size(82.dp).clip(CircleShape).border(2.5.dp, white, CircleShape).clickable { vm.togglePlay() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(if (vm.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Phát/Tạm dừng", Modifier.size(50.dp), tint = white)
+                }
+                IconButton(onClick = { vm.next() }, modifier = Modifier.size(64.dp)) {
+                    Icon(Icons.Rounded.SkipNext, "Bài kế", Modifier.size(48.dp), tint = white)
+                }
+                IconButton(onClick = { vm.cycleRepeat() }, modifier = Modifier.size(56.dp)) {
+                    Icon(if (vm.repeat == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                        "Lặp lại", Modifier.size(30.dp), tint = if (vm.repeat != Player.REPEAT_MODE_OFF) Cyan else white)
+                }
+            }
             Text(
                 when {
                     remaining != null -> "Tắt nhạc sau ${formatTime(remaining!!)}"
                     endOfTrack -> "Dừng sau bài này"
-                    else -> "Hẹn giờ tắt nhạc"
+                    else -> (if (vm.shuffle) "Ngẫu nhiên" else "Theo thứ tự") + when (vm.repeat) {
+                        Player.REPEAT_MODE_ALL -> " · lặp danh sách"
+                        Player.REPEAT_MODE_ONE -> " · lặp một bài"
+                        else -> ""
+                    }
                 },
-                style = MaterialTheme.typography.bodyMedium
+                color = if (timerActive) Cyan else dim, style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 2.dp)
             )
+            Spacer(Modifier.weight(0.25f))
+            // hàng công cụ dưới cùng như ZingMP3
+            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { showTimer = true }, modifier = Modifier.size(52.dp)) {
+                    Icon(Icons.Rounded.Timer, "Hẹn giờ", Modifier.size(28.dp), tint = if (timerActive) Cyan else white)
+                }
+                IconButton(onClick = { song?.let { addTo = it } }, enabled = song != null, modifier = Modifier.size(52.dp)) {
+                    Icon(Icons.Rounded.PlaylistAdd, "Thêm vào playlist", Modifier.size(28.dp),
+                        tint = if (song != null) white else white.copy(alpha = 0.3f))
+                }
+                Text(
+                    if (isYt) "YOUTUBE" else "TRÊN MÁY",
+                    color = dim, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(white.copy(alpha = 0.10f))
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                )
+                val dl = ytItem?.let { vm.downloads[it.id] }
+                IconButton(onClick = { ytItem?.let { vm.download(it) } }, enabled = ytItem != null && dl == null,
+                    modifier = Modifier.size(52.dp)) {
+                    Icon(if (dl != null && dl < 0f) Icons.Rounded.DownloadDone else Icons.Rounded.Download, "Tải về",
+                        Modifier.size(28.dp), tint = if (ytItem != null) white else white.copy(alpha = 0.3f))
+                }
+                IconButton(onClick = { showQueue = true }, modifier = Modifier.size(52.dp)) {
+                    Icon(Icons.Rounded.QueueMusic, "Hàng đợi", Modifier.size(28.dp), tint = white)
+                }
+            }
         }
-        Spacer(Modifier.weight(0.3f))
     }
+    addTo?.let { AddToPlaylistDialog(vm, it) { addTo = null } }
 
     if (showTimer) {
         AlertDialog(

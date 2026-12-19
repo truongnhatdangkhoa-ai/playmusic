@@ -1,11 +1,15 @@
 package com.playmusic.app
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -13,20 +17,29 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -47,6 +60,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -146,153 +164,247 @@ fun AddToPlaylistDialog(vm: PlayerVM, song: Song, onDismiss: () -> Unit) {
     )
 }
 
+
+/** Ảnh bìa playlist: ghép 4 ảnh bìa đầu tiên như ZingMP3. */
+@Composable
+fun PlaylistCover(vm: PlayerVM, playlist: Playlist, modifier: Modifier) {
+    val songs = vm.songsOf(playlist).take(4)
+    Box(modifier.clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center) {
+        when {
+            songs.isEmpty() -> Icon(Icons.Rounded.QueueMusic, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            songs.size < 4 -> SongArt(songs[0].uri, null, Modifier.fillMaxSize(), 0.dp)
+            else -> Column(Modifier.fillMaxSize()) {
+                for (r in 0..1) Row(Modifier.weight(1f)) {
+                    for (c in 0..1) SongArt(songs[r * 2 + c].uri, null, Modifier.weight(1f).fillMaxSize(), 0.dp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibCard(icon: ImageVector, title: String, count: Int, onClick: () -> Unit) {
+    Column(
+        Modifier.width(132.dp).clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clickable(onClick = onClick).padding(16.dp)
+    ) {
+        Icon(icon, null, tint = Cyan, modifier = Modifier.size(34.dp))
+        Spacer(Modifier.height(18.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text("$count", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String, onMore: (() -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 22.dp, bottom = 10.dp)
+            .then(if (onMore != null) Modifier.clickable(onClick = onMore) else Modifier),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        if (onMore != null) Icon(Icons.Rounded.KeyboardArrowRight, null)
+    }
+}
+
 @Composable
 fun LibraryScreen(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
-    var openId by rememberSaveable { mutableStateOf<String?>(null) }
-    var addSong by remember { mutableStateOf<Song?>(null) }
-    var creating by remember { mutableStateOf(false) }
-    var menuSong by remember { mutableStateOf<Song?>(null) }
-    var confirmDelete by remember { mutableStateOf<List<Song>?>(null) }
-    val downloaded = vm.library.filter { it.downloaded }
-    val opened = vm.playlists.firstOrNull { it.id == openId }
-
-    if (tab == 2 && opened != null) {
-        PlaylistDetail(vm, opened) { openId = null }
+    // null = trang chính; "all" | "fav" | "dl" | "recent" | "pl:<id>"
+    var section by rememberSaveable { mutableStateOf<String?>(null) }
+    if (!granted) {
+        Column(Modifier.fillMaxSize().padding(16.dp)) {
+            ScreenTitle("Thư viện", Modifier.padding(top = 12.dp, bottom = 8.dp))
+            Text("Cho phép đọc nhạc trên máy để hiện thư viện.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(12.dp))
+            Button(onClick = onGrant) { Text("Cấp quyền") }
+        }
         return
     }
+    val sec = section
+    when {
+        sec == null -> LibraryHome(vm) { section = it }
+        sec.startsWith("pl:") -> {
+            val p = vm.playlists.firstOrNull { it.id == sec.removePrefix("pl:") }
+            if (p == null) section = null else PlaylistDetail(vm, p) { section = null }
+        }
+        sec == "fav" -> SongListScreen(vm, "Yêu thích", vm.favoriteSongs, "Yêu thích", false) { section = null }
+        sec == "dl" -> SongListScreen(vm, "Đã tải", vm.library.filter { it.downloaded }, "Đã tải", true) { section = null }
+        sec == "recent" -> SongListScreen(vm, "Nghe gần đây", vm.recentSongs, "Nghe gần đây", false) { section = null }
+        else -> SongListScreen(vm, "Bài hát trên máy", vm.library, "Thư viện", false) { section = null }
+    }
+}
 
-    val list = if (tab == 0) vm.library else downloaded
+@Composable
+private fun LibraryHome(vm: PlayerVM, open: (String) -> Unit) {
+    var creating by remember { mutableStateOf(false) }
+    val recent = vm.recentSongs
+    LazyColumn(Modifier.fillMaxSize()) {
+        item(key = "head") {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                ScreenTitle("Thư viện", Modifier.weight(1f))
+                IconButton(onClick = { open("all") }) { Icon(Icons.Rounded.Search, "Tìm trong máy", Modifier.size(28.dp)) }
+            }
+        }
+        item(key = "cards") {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item { LibCard(Icons.Rounded.LibraryMusic, "Bài hát", vm.library.size) { open("all") } }
+                item { LibCard(Icons.Rounded.FavoriteBorder, "Yêu thích", vm.favoriteSongs.size) { open("fav") } }
+                item { LibCard(Icons.Rounded.Download, "Đã tải", vm.library.count { it.downloaded }) { open("dl") } }
+                item { LibCard(Icons.Rounded.History, "Gần đây", recent.size) { open("recent") } }
+            }
+        }
+        if (recent.isNotEmpty()) {
+            item(key = "recent_t") { SectionTitle("Nghe gần đây") { open("recent") } }
+            item(key = "recent") {
+                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    itemsIndexed(recent.take(15), key = { _, s -> s.mediaId }) { i, s ->
+                        Column(Modifier.width(132.dp).clickable { vm.playList(recent, i, source = "Nghe gần đây") }) {
+                            SongArt(s.uri, null, Modifier.size(132.dp), 14.dp)
+                            Text(s.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(top = 8.dp))
+                        }
+                    }
+                }
+            }
+        }
+        item(key = "pl_t") { SectionTitle("Playlist") }
+        item(key = "pl_new") {
+            Row(
+                Modifier.fillMaxWidth().clickable { creating = true }.padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.size(64.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Add, null, Modifier.size(32.dp))
+                }
+                Spacer(Modifier.width(16.dp))
+                Text("Tạo playlist", style = MaterialTheme.typography.titleMedium)
+            }
+        }
+        items(vm.playlists, key = { "pl_" + it.id }) { p ->
+            Row(
+                Modifier.fillMaxWidth().clickable { open("pl:" + p.id) }.padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PlaylistCover(vm, p, Modifier.size(64.dp))
+                Spacer(Modifier.width(16.dp))
+                Column {
+                    Text(p.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${vm.songsOf(p).size} bài", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        item(key = "bottom") { Spacer(Modifier.height(16.dp)) }
+    }
+    if (creating) {
+        NameDialog("Playlist mới", "", "Tạo", { vm.createPlaylist(it); creating = false }, { creating = false })
+    }
+}
+
+/** Danh sách bài (Bài hát / Yêu thích / Đã tải / Gần đây): lọc, phát, menu từng bài. */
+@Composable
+private fun SongListScreen(vm: PlayerVM, title: String, songs: List<Song>, source: String, allowDeleteAll: Boolean, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    var filter by rememberSaveable { mutableStateOf("") }
+    var menuSong by remember { mutableStateOf<Song?>(null) }
+    var addSong by remember { mutableStateOf<Song?>(null) }
+    var confirmDelete by remember { mutableStateOf<List<Song>?>(null) }
+    val list = if (filter.isBlank()) songs else songs.filter {
+        it.title.contains(filter, true) || it.artist.contains(filter, true)
+    }
     Column(Modifier.fillMaxSize()) {
-        ScreenTitle("Thư viện", Modifier.padding(start = 16.dp, top = 12.dp, bottom = 8.dp))
-        if (!granted) {
-            Column(Modifier.padding(16.dp)) {
-                Text("Cho phép đọc nhạc trên máy để hiện thư viện.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(12.dp))
-                Button(onClick = onGrant) { Text("Cấp quyền") }
+        Row(Modifier.padding(start = 4.dp, top = 8.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, "Quay lại") }
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text("${songs.size} bài", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
-            return@Column
         }
-        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("Tất cả (${vm.library.size})") })
-            FilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("Đã tải (${downloaded.size})") })
-            FilterChip(selected = tab == 2, onClick = { tab = 2 }, label = { Text("Playlist (${vm.playlists.size})") })
+        OutlinedTextField(
+            value = filter, onValueChange = { filter = it }, singleLine = true,
+            placeholder = { Text("Tìm theo tên bài, nghệ sĩ") },
+            leadingIcon = { Icon(Icons.Rounded.Search, null) },
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+        )
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(onClick = { vm.playList(list, 0, shuffleMode = false, source = title) }, enabled = list.isNotEmpty(), modifier = Modifier.weight(1f)) {
+                Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("Theo thứ tự")
+            }
+            OutlinedButton(onClick = { vm.playList(list, list.indices.random(), shuffleMode = true, source = title) },
+                enabled = list.isNotEmpty(), modifier = Modifier.weight(1f)) {
+                Icon(Icons.Rounded.Shuffle, null); Spacer(Modifier.width(6.dp)); Text("Ngẫu nhiên")
+            }
         }
-
-        if (tab == 2) {
-            OutlinedButton(onClick = { creating = true }, modifier = Modifier.padding(16.dp)) {
-                Icon(Icons.Rounded.Add, null)
-                Spacer(Modifier.width(6.dp))
-                Text("Tạo playlist")
-            }
-            if (vm.playlists.isEmpty()) {
-                Text(
-                    "Chưa có playlist nào. Bấm biểu tượng thêm ở cuối mỗi bài để đưa vào playlist.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp)
-                )
-            }
-            LazyColumn(Modifier.fillMaxSize()) {
-                items(vm.playlists, key = { it.id }) { p ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable { openId = p.id }.padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Rounded.QueueMusic, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(40.dp))
-                        Spacer(Modifier.width(14.dp))
-                        Column {
-                            Text(p.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("${vm.songsOf(p).size} bài", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                        }
+        if (list.isEmpty()) {
+            Text(
+                when (source) {
+                    "Yêu thích" -> "Chưa có bài yêu thích. Bấm ♡ ở trình phát hoặc trong menu ⋮ của bài."
+                    "Đã tải" -> "Chưa tải bài nào từ YouTube."
+                    "Nghe gần đây" -> "Chưa nghe bài nào."
+                    else -> "Không có bài nào."
+                },
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp)
+            )
+        }
+        LazyColumn(Modifier.fillMaxSize()) {
+            if (allowDeleteAll && list.isNotEmpty()) {
+                item(key = "delete_all") {
+                    TextButton(onClick = { confirmDelete = list }, modifier = Modifier.padding(start = 8.dp)) {
+                        Icon(Icons.Rounded.DeleteSweep, null, tint = MaterialTheme.colorScheme.error)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Xóa tất cả bài đã tải", color = MaterialTheme.colorScheme.error)
                     }
                 }
             }
-        } else {
-            Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
-                    onClick = { vm.playList(list, 0, shuffleMode = false) },
-                    enabled = list.isNotEmpty(), modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Rounded.PlayArrow, null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Theo thứ tự")
-                }
-                OutlinedButton(
-                    onClick = { vm.playList(list, list.indices.random(), shuffleMode = true) },
-                    enabled = list.isNotEmpty(), modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Rounded.Shuffle, null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Ngẫu nhiên")
-                }
-            }
-            if (list.isEmpty()) {
-                Text(
-                    if (tab == 0) "Chưa có bài nhạc nào trên máy." else "Chưa tải bài nào từ YouTube.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp)
-                )
-            }
-            LazyColumn(Modifier.fillMaxSize()) {
-                if (tab == 1 && list.isNotEmpty()) {
-                    item(key = "delete_all") {
-                        TextButton(
-                            onClick = { confirmDelete = list },
-                            modifier = Modifier.padding(start = 8.dp)
-                        ) {
-                            Icon(Icons.Rounded.DeleteSweep, null, tint = MaterialTheme.colorScheme.error)
-                            Spacer(Modifier.width(6.dp))
-                            Text("Xóa tất cả bài đã tải", color = MaterialTheme.colorScheme.error)
-                        }
-                    }
-                }
-                itemsIndexed(list, key = { _, s -> s.mediaId }) { i, s ->
-                    SongRow(
-                        s, isCurrent = vm.current?.mediaId == s.mediaId,
-                        actionIcon = Icons.Rounded.MoreVert,
-                        actionDescription = "Tùy chọn",
-                        onAction = { menuSong = s }
-                    ) { vm.playList(list, i) }
-                }
+            itemsIndexed(list, key = { _, s -> s.mediaId }) { i, s ->
+                SongRow(
+                    s, isCurrent = vm.current?.mediaId == s.mediaId,
+                    actionIcon = Icons.Rounded.MoreVert, actionDescription = "Tùy chọn",
+                    onAction = { menuSong = s }
+                ) { vm.playList(list, i, source = title) }
             }
         }
     }
-
     addSong?.let { AddToPlaylistDialog(vm, it) { addSong = null } }
     menuSong?.let { s ->
+        val fav = vm.isFavorite(s.mediaId)
         AlertDialog(
             onDismissRequest = { menuSong = null },
             title = { Text(s.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
             text = {
                 Column {
-                    Text(
-                        "Thêm vào playlist",
-                        Modifier.fillMaxWidth().clickable { addSong = s; menuSong = null }.padding(vertical = 12.dp)
-                    )
-                    Text(
-                        "Xóa khỏi máy",
+                    Text(if (fav) "Bỏ khỏi Yêu thích" else "Thêm vào Yêu thích",
+                        Modifier.fillMaxWidth().clickable { vm.toggleFavorite(s.mediaId); menuSong = null }.padding(vertical = 12.dp))
+                    Text("Thêm vào playlist",
+                        Modifier.fillMaxWidth().clickable { addSong = s; menuSong = null }.padding(vertical = 12.dp))
+                    Text("Xóa khỏi máy",
                         Modifier.fillMaxWidth().clickable { confirmDelete = listOf(s); menuSong = null }.padding(vertical = 12.dp),
-                        color = MaterialTheme.colorScheme.error
-                    )
+                        color = MaterialTheme.colorScheme.error)
                 }
             },
             confirmButton = {},
             dismissButton = { TextButton(onClick = { menuSong = null }) { Text("Đóng") } }
         )
     }
-    confirmDelete?.let { songs ->
+    confirmDelete?.let { del ->
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
-            title = { Text(if (songs.size == 1) "Xóa bài này khỏi máy?" else "Xóa ${songs.size} bài đã tải?") },
+            title = { Text(if (del.size == 1) "Xóa bài này khỏi máy?" else "Xóa ${del.size} bài?") },
             text = { Text("File nhạc sẽ bị xóa hẳn khỏi bộ nhớ máy, không khôi phục được. Android có thể hỏi xác nhận thêm một lần.") },
             confirmButton = {
-                TextButton(onClick = { vm.deleteSongs(songs); confirmDelete = null }) {
+                TextButton(onClick = { vm.deleteSongs(del); confirmDelete = null }) {
                     Text("Xóa", color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Hủy") } }
         )
-    }
-    if (creating) {
-        NameDialog("Playlist mới", "", "Tạo", { vm.createPlaylist(it); creating = false }, { creating = false })
     }
 }
 
@@ -310,6 +422,8 @@ private fun PlaylistDetail(vm: PlayerVM, playlist: Playlist, onBack: () -> Unit)
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(start = 4.dp, top = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, "Quay lại") }
+            PlaylistCover(vm, playlist, Modifier.size(48.dp))
+            Spacer(Modifier.width(12.dp))
             Text(
                 playlist.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.titleLarge
@@ -319,7 +433,7 @@ private fun PlaylistDetail(vm: PlayerVM, playlist: Playlist, onBack: () -> Unit)
         }
         Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(
-                onClick = { vm.playList(songs, 0, shuffleMode = false) },
+                onClick = { vm.playList(songs, 0, shuffleMode = false, source = playlist.name) },
                 enabled = songs.isNotEmpty(), modifier = Modifier.weight(1f)
             ) {
                 Icon(Icons.Rounded.PlayArrow, null)
@@ -327,7 +441,7 @@ private fun PlaylistDetail(vm: PlayerVM, playlist: Playlist, onBack: () -> Unit)
                 Text("Theo thứ tự")
             }
             OutlinedButton(
-                onClick = { vm.playList(songs, songs.indices.random(), shuffleMode = true) },
+                onClick = { vm.playList(songs, songs.indices.random(), shuffleMode = true, source = playlist.name) },
                 enabled = songs.isNotEmpty(), modifier = Modifier.weight(1f)
             ) {
                 Icon(Icons.Rounded.Shuffle, null)
@@ -355,7 +469,7 @@ private fun PlaylistDetail(vm: PlayerVM, playlist: Playlist, onBack: () -> Unit)
                     s, isCurrent = vm.current?.mediaId == s.mediaId,
                     actionIcon = Icons.Rounded.Close, actionDescription = "Xóa khỏi playlist",
                     onAction = { vm.removeFromPlaylist(playlist.id, s.mediaId) }
-                ) { vm.playList(songs, i) }
+                ) { vm.playList(songs, i, source = playlist.name) }
             }
         }
     }

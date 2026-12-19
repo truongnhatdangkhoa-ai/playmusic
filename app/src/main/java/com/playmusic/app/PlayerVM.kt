@@ -50,6 +50,37 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         private set
     fun updateTheme(mode: Int) { themeMode = mode; prefs.edit().putInt("theme", mode).apply() }
 
+    // Yêu thích, nghe gần đây, nguồn đang phát (kiểu ZingMP3)
+    var favorites by mutableStateOf(prefs.getStringSet("favorites", emptySet())!!.toSet())
+        private set
+    var recentIds by mutableStateOf(prefs.getString("recent", "")!!.split(",").filter { it.isNotBlank() })
+        private set
+    var playSource by mutableStateOf(prefs.getString("play_source", "Thư viện") ?: "Thư viện")
+        private set
+
+    fun isFavorite(id: String) = id in favorites
+    fun toggleFavorite(id: String) {
+        favorites = if (id in favorites) favorites - id else favorites + id
+        prefs.edit().putStringSet("favorites", favorites).apply()
+        status = if (id in favorites) "Đã thêm vào Yêu thích" else "Đã bỏ khỏi Yêu thích"
+    }
+    val favoriteSongs: List<Song> get() = library.filter { it.mediaId in favorites }
+    val recentSongs: List<Song> get() {
+        val byId = library.associateBy { it.mediaId }
+        return recentIds.mapNotNull { byId[it] }
+    }
+    private fun pushRecent(id: String) {
+        if (!id.startsWith("local:")) return
+        recentIds = (listOf(id) + recentIds.filter { it != id }).take(30)
+        prefs.edit().putString("recent", recentIds.joinToString(",")).apply()
+    }
+    private fun setSource(src: String) {
+        playSource = src
+        prefs.edit().putString("play_source", src).apply()
+    }
+    fun currentLocalSong(): Song? = current?.mediaId?.let { id -> library.firstOrNull { it.mediaId == id } }
+    fun currentYtItem(): YtItem? = current?.mediaId?.takeIf { it.startsWith("yt:") }?.let { ytItems[it.removePrefix("yt:")] }
+
     // Playlist riêng
     var playlists by mutableStateOf<List<Playlist>>(emptyList())
 
@@ -298,6 +329,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
                     }
                     sync(events.contains(Player.EVENT_TIMELINE_CHANGED))
                     if (events.contains(Player.EVENT_TIMELINE_CHANGED)) saveQueue()
+                    if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) player.currentMediaItem?.mediaId?.let { pushRecent(it) }
                     if (events.containsAny(
                             Player.EVENT_MEDIA_ITEM_TRANSITION,
                             Player.EVENT_IS_PLAYING_CHANGED,
@@ -446,9 +478,10 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     }
 
     // ---- Điều khiển phát ----
-    fun playList(list: List<Song>, index: Int, shuffleMode: Boolean? = null) {
+    fun playList(list: List<Song>, index: Int, shuffleMode: Boolean? = null, source: String = "Thư viện") {
         val c = controller ?: return
         videoPlayer?.pause()
+        setSource(source)
         if (list.isEmpty()) return
         shuffleMode?.let { applyShuffle(it) }
         c.setMediaItems(list.map { it.toMediaItem() }, index.coerceIn(0, list.lastIndex), 0L)
@@ -460,6 +493,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
 
     fun playYoutube(item: YtItem) {
         videoPlayer?.pause()
+        setSource("YouTube")
         ytAttempts.remove(item.id)
         ytClickAt = android.os.SystemClock.elapsedRealtime()
         startYoutube(item, useYtdlp = false, reason = null)
