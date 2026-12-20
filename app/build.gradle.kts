@@ -77,6 +77,8 @@ dependencies {
 
     // Tách giọng karaoke bằng mô hình Spleeter chạy trên máy
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+    // giải nén gói mô hình .tar.bz2 tải từ bản phát hành chính thức của sherpa-onnx
+    implementation("org.apache.commons:commons-compress:1.27.1")
 
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")

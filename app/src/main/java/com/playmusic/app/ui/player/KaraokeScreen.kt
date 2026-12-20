@@ -109,7 +109,7 @@ fun KaraokeScreen(vm: PlayerVM, onClose: () -> Unit) {
                     Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                         Text("Tách giọng bằng AI", color = Color.White, style = MaterialTheme.typography.titleSmall)
                         Text(if (KaraokeEngine.modelReady(LocalView.current.context)) "Mất khoảng 1–3 phút, beat được lưu để lần sau hát ngay"
-                            else "Lần đầu cần tải mô hình ~${KaraokeEngine.MODEL_SIZE_MB} MB, sau đó tách khoảng 1–3 phút",
+                            else "Lần đầu cần tải mô hình ~${KaraokeEngine.MODEL_DOWNLOAD_MB} MB, sau đó tách khoảng 1–3 phút",
                             color = Color.White.copy(alpha = 0.65f), style = MaterialTheme.typography.bodySmall)
                     }
                     Button(onClick = { vm.createBeat() }, colors = ButtonDefaults.buttonColors(containerColor = PmPrimary)) { Text("Tạo beat") }

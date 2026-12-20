@@ -39,7 +39,8 @@ import kotlin.coroutines.coroutineContext
  * giải mã bài -> 44,1 kHz stereo -> tách giọng -> nén AAC (.m4a) và lưu lại để lần sau phát ngay.
  */
 object KaraokeEngine {
-    private const val BASE = "https://github.com/truongnhatdangkhoa-ai/playmusic/releases/download/karaoke-model-v1/"
+    /** Gói mô hình chính thức của sherpa-onnx (k2-fsa), chứa vocals.fp16.onnx và accompaniment.fp16.onnx */
+    private const val MODEL_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/source-separation-models/sherpa-onnx-spleeter-2stems-fp16.tar.bz2"
     private val MODEL_FILES = mapOf(
         "vocals.fp16.onnx" to "24cef84aedcd1fe87c0b743ef3370ad34dc1fabf6c9014d6128a75a538c7b668",
         "accompaniment.fp16.onnx" to "d14cea55793cc531a5875f5f4da08207d1c5ab9292e8e0099a104eecb014fcc0",
@@ -63,44 +64,55 @@ object KaraokeEngine {
     fun deleteBeat(ctx: Context, mediaId: String) { File(beatDir(ctx), key(mediaId) + ".m4a").delete() }
     fun deleteAllBeats(ctx: Context) { beats(ctx).forEach { it.delete() } }
 
-    /** Tải mô hình (một lần), kiểm tra mã băm để chắc file nguyên vẹn. */
+    /** Tải gói mô hình (một lần), giải nén và kiểm tra mã băm từng file. */
     suspend fun ensureModel(ctx: Context, onProgress: (Float) -> Unit) = withContext(Dispatchers.IO) {
+        if (modelReady(ctx)) { onProgress(1f); return@withContext }
         val dir = modelDir(ctx)
-        val missing = MODEL_FILES.filter { (name, _) -> File(dir, name).length() <= 1_000_000 }
-        var doneFiles = MODEL_FILES.size - missing.size
-        for ((name, sha) in missing) {
-            val tmp = File(dir, "$name.part")
-            val conn = URL(BASE + name).openConnection() as HttpURLConnection
-            try {
-                conn.instanceFollowRedirects = true
-                conn.connectTimeout = 15_000
-                conn.readTimeout = 30_000
-                if (conn.responseCode != 200) error("Không tải được mô hình (HTTP ${conn.responseCode})")
-                val total = conn.contentLengthLong.coerceAtLeast(1)
-                val md = MessageDigest.getInstance("SHA-256")
-                conn.inputStream.use { input ->
+        val conn = URL(MODEL_URL).openConnection() as HttpURLConnection
+        try {
+            conn.instanceFollowRedirects = true
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 30_000
+            if (conn.responseCode != 200) error("Không tải được mô hình (HTTP ${conn.responseCode})")
+            val total = conn.contentLengthLong.coerceAtLeast(1)
+            var got = 0L
+            // đếm số byte đã tải để báo tiến độ
+            val counting = object : java.io.FilterInputStream(conn.inputStream) {
+                override fun read(): Int = super.read().also { if (it >= 0) got++ }
+                override fun read(b: ByteArray, off: Int, len: Int): Int =
+                    super.read(b, off, len).also { if (it > 0) { got += it; onProgress((got.toFloat() / total).coerceAtMost(0.99f)) } }
+            }
+            org.apache.commons.compress.archivers.tar.TarArchiveInputStream(
+                org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream(java.io.BufferedInputStream(counting, 256 * 1024))
+            ).use { tar ->
+                while (true) {
+                    coroutineContext.ensureActive()
+                    val e = tar.nextEntry ?: break
+                    val name = e.name.substringAfterLast('/')
+                    val sha = MODEL_FILES[name] ?: continue
+                    val tmp = File(dir, "$name.part")
+                    val md = MessageDigest.getInstance("SHA-256")
                     tmp.outputStream().use { out ->
                         val buf = ByteArray(64 * 1024)
-                        var got = 0L
                         while (true) {
-                            coroutineContext.ensureActive()
-                            val n = input.read(buf)
+                            val n = tar.read(buf)
                             if (n < 0) break
-                            out.write(buf, 0, n); md.update(buf, 0, n); got += n
-                            onProgress((doneFiles + got.toFloat() / total) / MODEL_FILES.size)
+                            out.write(buf, 0, n); md.update(buf, 0, n)
                         }
                     }
+                    val hex = md.digest().joinToString("") { "%02x".format(it) }
+                    if (hex != sha) { tmp.delete(); error("File mô hình bị lỗi khi tải, thử lại") }
+                    tmp.renameTo(File(dir, name))
                 }
-                val hex = md.digest().joinToString("") { "%02x".format(it) }
-                if (hex != sha) { tmp.delete(); error("File mô hình bị lỗi khi tải, thử lại") }
-                tmp.renameTo(File(dir, name))
-                doneFiles++
-            } finally {
-                conn.disconnect()
             }
+        } finally {
+            conn.disconnect()
         }
+        if (!modelReady(ctx)) error("Gói mô hình thiếu file")
         onProgress(1f)
     }
+
+    const val MODEL_DOWNLOAD_MB = 35
 
     /** Mảng short tự giãn */
     private class ShortList(cap: Int) {
@@ -249,8 +261,8 @@ object KaraokeEngine {
     suspend fun createBeat(ctx: Context, mediaId: String, uri: Uri, onStage: (String, Float) -> Unit): File =
         withContext(Dispatchers.Default) {
             if (!modelReady(ctx)) {
-                onStage("Đang tải mô hình AI (~$MODEL_SIZE_MB MB, chỉ lần đầu)", 0f)
-                ensureModel(ctx) { onStage("Đang tải mô hình AI (~$MODEL_SIZE_MB MB, chỉ lần đầu)", it) }
+                onStage("Đang tải mô hình AI (~$MODEL_DOWNLOAD_MB MB, chỉ lần đầu)", 0f)
+                ensureModel(ctx) { onStage("Đang tải mô hình AI (~$MODEL_DOWNLOAD_MB MB, chỉ lần đầu)", it) }
             }
             onStage("Đang đọc bài nhạc", 0f)
             val (left, right) = decode(ctx, uri) { onStage("Đang đọc bài nhạc", it) }

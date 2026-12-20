@@ -20,6 +20,7 @@ Trình phát nhạc cá nhân cho Android: nhạc offline trên máy và YouTube
 - Lời bài hát đồng bộ (LRC) từ LRCLIB, chạm dòng để tua
 - Hẹn giờ: theo phút, hết bài, sau N bài; giảm dần âm lượng
 - Chế độ lái xe (nút lớn, màn hình luôn sáng)
+- Karaoke: giảm giọng nhanh khi phát, hoặc tách giọng bằng AI (Spleeter của sherpa-onnx, chạy trên máy, mô hình ~35 MB tải ở lần đầu) để có beat sạch; lời chạy theo nhạc chữ lớn
 
 **YouTube**
 - Tìm kiếm, dán link, gợi ý từ khóa, lịch sử tìm

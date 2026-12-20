@@ -47,14 +47,15 @@ class KaraokeProcessor : BaseAudioProcessor() {
             out.put(inputBuffer)
         } else {
             while (inputBuffer.remaining() >= 4) {
-                val l = inputBuffer.getShort().toFloat()
-                val r = inputBuffer.getShort().toFloat()
+                // PCM 16-bit little-endian: đọc từng byte để không phụ thuộc thứ tự byte của bộ đệm
+                val l = ((inputBuffer.get().toInt() and 0xFF) or (inputBuffer.get().toInt() shl 8)).toShort().toFloat()
+                val r = ((inputBuffer.get().toInt() and 0xFF) or (inputBuffer.get().toInt() shl 8)).toShort().toFloat()
                 val mid = (l + r) * 0.5f
                 val side = (l - r) * 0.5f
                 low += alpha * (mid - low)
                 val gain = 1.3f
-                out.putShort(clip(low + side * gain))
-                out.putShort(clip(low - side * gain))
+                putLe(out, clip(low + side * gain))
+                putLe(out, clip(low - side * gain))
             }
             if (inputBuffer.hasRemaining()) out.put(inputBuffer)
         }
@@ -63,6 +64,10 @@ class KaraokeProcessor : BaseAudioProcessor() {
 
     override fun onReset() { low = 0f }
     override fun onFlush() { low = 0f }
+
+    private fun putLe(b: ByteBuffer, v: Short) {
+        b.put((v.toInt() and 0xFF).toByte()); b.put(((v.toInt() shr 8) and 0xFF).toByte())
+    }
 
     private fun clip(v: Float): Short = v.coerceIn(-32768f, 32767f).toInt().toShort()
 }
