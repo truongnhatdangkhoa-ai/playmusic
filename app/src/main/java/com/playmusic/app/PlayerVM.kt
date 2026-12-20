@@ -1004,9 +1004,9 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         private set
     /** danh sách beat đã tạo (cả bài trên máy và YouTube) */
     var beatList by mutableStateOf<List<KaraokeEngine.BeatInfo>>(emptyList())
+        private set
     // Phải nằm SAU khai báo beatList: Kotlin khởi tạo theo thứ tự trong file
     init { refreshBeats() }
-        private set
     /** mediaId đang phát bằng beat (không dựa vào đường dẫn file vì trình điều khiển không trả về) */
     private var beatActiveFor: String? = null
     private var karaokeJob: kotlinx.coroutines.Job? = null
