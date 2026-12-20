@@ -41,9 +41,21 @@ import kotlinx.coroutines.delay
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun KaraokeScreen(vm: PlayerVM, onClose: () -> Unit) {
-    BackHandler(onBack = onClose)
     val view = LocalView.current
-    DisposableEffect(Unit) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false } }
+    val act = remember(view) { view.context.findActivity() }
+    val land = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
+        android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    fun portrait() {
+        setLandscape(act, false)
+        act?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    }
+    DisposableEffect(Unit) {
+        view.keepScreenOn = true
+        onDispose {
+            view.keepScreenOn = false
+            if (act?.requestedOrientation == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) portrait()
+        }
+    }
     val cs = MaterialTheme.colorScheme
     val item = vm.current
     val song = vm.currentLocalSong()
@@ -54,7 +66,25 @@ fun KaraokeScreen(vm: PlayerVM, onClose: () -> Unit) {
     if (manual) LyricsSearchSheet(vm) { manual = false }
     LaunchedEffect(item?.mediaId) { vm.loadLyrics() }
     var pos by remember { mutableLongStateOf(vm.livePosition()) }
-    LaunchedEffect(Unit) { while (true) { pos = vm.livePosition(); delay(80) } }
+    LaunchedEffect(Unit) { while (true) { pos = vm.livePosition(); delay(40) } }
+    BackHandler { if (land) portrait() else onClose() }
+
+    // ---- màn hình ngang: chỉ còn khung chữ chạy như video karaoke ----
+    if (land) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            val r = vm.lyrics
+            KaraokeVideo(vm, (r as? LyricsResult.Synced)?.lines, pos, Modifier.fillMaxSize(), corner = 0.dp, maxFont = 46.sp)
+            Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { portrait() }) { Icon(Icons.Rounded.ScreenRotation, "Màn hình dọc", tint = Color.White.copy(alpha = 0.8f)) }
+                Text(item?.mediaMetadata?.title?.toString() ?: "", color = Color.White.copy(alpha = 0.8f),
+                    style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                IconButton(onClick = { vm.togglePlay() }) {
+                    Icon(if (vm.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Phát/Tạm dừng", tint = Color.White.copy(alpha = 0.8f))
+                }
+            }
+        }
+        return
+    }
 
     Box(Modifier.fillMaxSize().background(Color(0xFF0C0A14))) {
         ArtBackdrop(vm)
@@ -71,6 +101,7 @@ fun KaraokeScreen(vm: PlayerVM, onClose: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall, maxLines = 1)
                 }
                 IconButton(onClick = { manual = true }) { Icon(Icons.Rounded.ManageSearch, "Tìm lời thủ công", tint = Color.White) }
+                IconButton(onClick = { setLandscape(act, true) }) { Icon(Icons.Rounded.ScreenRotation, "Xem ngang", tint = Color.White) }
             }
             // ---- chọn chế độ âm thanh ----
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 10.dp)) {
@@ -124,11 +155,11 @@ fun KaraokeScreen(vm: PlayerVM, onClose: () -> Unit) {
                     color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 10.dp))
             }
             // ---- lời bài hát ----
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
                 val r = vm.lyrics
                 when {
                     vm.lyricsLoading -> CircularProgressIndicator(color = PmPrimary)
-                    r is LyricsResult.Synced -> KaraokeLines(r.lines, pos)
+                    r is LyricsResult.Synced -> KaraokeVideo(vm, r.lines, pos, Modifier.fillMaxSize())
                     r is LyricsResult.Plain -> Text("Bài này chỉ có lời không đồng bộ, lời sẽ không chạy theo nhạc.\n\n" + r.text.take(600),
                         color = Color.White.copy(alpha = 0.8f), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
                     else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -212,5 +243,27 @@ private fun KaraokeLines(lines: List<LrcLine>, pos: Long) {
         Text(next?.text ?: "", color = Color.White.copy(alpha = 0.75f), fontSize = 22.sp, textAlign = TextAlign.Center, maxLines = 2)
         Spacer(Modifier.height(10.dp))
         Text(lines.getOrNull(idx + 2)?.text ?: "", color = Color.White.copy(alpha = 0.45f), fontSize = 18.sp, textAlign = TextAlign.Center, maxLines = 2)
+    }
+}
+
+/** Khung "video karaoke": ảnh bài hát làm nền, hai dòng chữ so le chạy màu ở phía dưới. */
+@Composable
+private fun KaraokeVideo(vm: PlayerVM, lines: List<LrcLine>?, pos: Long, modifier: Modifier,
+                         corner: androidx.compose.ui.unit.Dp = 18.dp, maxFont: androidx.compose.ui.unit.TextUnit = 32.sp) {
+    val item = vm.current
+    Box(modifier.clip(RoundedCornerShape(corner)).background(Color(0xFF15121F))) {
+        if (item != null) SongArt(item.localConfiguration?.uri, item.mediaMetadata.artworkUri, Modifier.fillMaxSize(), 0.dp)
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+            0f to Color.Black.copy(alpha = 0.15f), 0.5f to Color.Black.copy(alpha = 0.25f), 1f to Color.Black.copy(alpha = 0.65f))))
+        if (lines.isNullOrEmpty()) {
+            Text(if (vm.lyricsLoading) "Đang tìm lời…" else "Chưa có lời chạy cho bài này", color = Color.White,
+                modifier = Modifier.align(Alignment.Center))
+            return@Box
+        }
+        val first = lines.firstOrNull { it.text.isNotBlank() }?.timeMs ?: 0L
+        val wait = (first - pos) / 1000
+        if (wait in 1..9) Text("Chuẩn bị… $wait", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 20.dp))
+        KaraokeStage(lines, pos, Modifier.fillMaxWidth().align(Alignment.BottomCenter).padding(bottom = 22.dp), maxFont = maxFont)
     }
 }

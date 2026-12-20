@@ -86,7 +86,7 @@ private fun VideoSurface(vm: PlayerVM, modifier: Modifier, controls: Boolean) {
 }
 
 /** Màn hình xem video lớn. Back hoặc nút mũi tên xuống: thu nhỏ, video vẫn chạy. */
-private fun android.content.Context.findActivity(): android.app.Activity? {
+internal fun android.content.Context.findActivity(): android.app.Activity? {
     var c = this
     while (c is android.content.ContextWrapper) {
         if (c is android.app.Activity) return c
@@ -96,7 +96,7 @@ private fun android.content.Context.findActivity(): android.app.Activity? {
 }
 
 /** Ép xoay ngang (chạy được cả khi máy đang khóa xoay) hoặc trả về như cũ. */
-private fun setLandscape(act: android.app.Activity?, on: Boolean) {
+internal fun setLandscape(act: android.app.Activity?, on: Boolean) {
     act ?: return
     act.requestedOrientation = if (on) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
     else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED

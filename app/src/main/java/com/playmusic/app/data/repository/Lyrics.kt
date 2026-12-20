@@ -25,7 +25,11 @@ import java.net.URL
 import java.net.URLEncoder
 
 /** Một dòng lời đồng bộ: thời điểm (ms) và nội dung */
-data class LrcLine(val timeMs: Long, val text: String)
+/** Một chữ có thời gian riêng (LRC mở rộng <mm:ss.xx>): vị trí ký tự [start, end) trong text */
+data class LrcWord(val timeMs: Long, val start: Int, val end: Int)
+
+/** Một dòng lời; words rỗng nếu lời chỉ có thời gian theo dòng; endMs = thời điểm kết thúc nếu có */
+data class LrcLine(val timeMs: Long, val text: String, val words: List<LrcWord> = emptyList(), val endMs: Long = -1)
 
 sealed class LyricsResult {
     data class Synced(val lines: List<LrcLine>) : LyricsResult()
@@ -73,19 +77,44 @@ object Lyrics {
     fun guess(title: String, artist: String): Pair<String, String> =
         candidates(title, artist).firstOrNull() ?: (Taste.cleanArtist(artist) to cleanTitle(title))
 
+    private fun tagMs(min: String, sec: String, frac: String): Long =
+        min.toLong() * 60_000 + sec.toLong() * 1000 +
+            when (frac.length) { 0 -> 0L; 1 -> frac.toLong() * 100; 2 -> frac.toLong() * 10; else -> frac.take(3).toLong() }
+
+    private val wordTag = Regex("<(\\d{1,2}):(\\d{2})(?:[.:](\\d{1,3}))?>")
+
+    /** Tách phần lời có thẻ thời gian từng chữ: "<00:52.03>Ngày <00:52.22>mà<00:53.43>" */
+    fun parseWords(raw: String): Triple<String, List<LrcWord>, Long> {
+        val tags = wordTag.findAll(raw).toList()
+        if (tags.isEmpty()) return Triple(raw.trim(), emptyList(), -1)
+        val sb = StringBuilder(raw.substring(0, tags.first().range.first).trim())
+        val words = ArrayList<LrcWord>()
+        var end = -1L
+        tags.forEachIndexed { i, m ->
+            val t = tagMs(m.groupValues[1], m.groupValues[2], m.groupValues[3])
+            val segEnd = if (i + 1 < tags.size) tags[i + 1].range.first else raw.length
+            val seg = raw.substring(m.range.last + 1, segEnd)
+            val word = seg.trim()
+            if (word.isEmpty()) { end = t; return@forEachIndexed }
+            if (sb.isNotEmpty() && seg.first().isWhitespace() && !sb.last().isWhitespace()) sb.append(' ')
+            val start = sb.length
+            sb.append(word)
+            words += LrcWord(t, start, sb.length)
+            if (seg.last().isWhitespace()) sb.append(' ')
+        }
+        return Triple(sb.toString().trimEnd(), words, end)
+    }
+
     fun parseLrc(lrc: String): List<LrcLine> {
         val out = ArrayList<LrcLine>()
         val tag = Regex("\\[(\\d{1,2}):(\\d{2})(?:[.:](\\d{1,3}))?]")
         lrc.lineSequence().forEach { line ->
             val tags = tag.findAll(line).toList()
             if (tags.isEmpty()) return@forEach
-            val text = line.substring(tags.last().range.last + 1).trim()
+            val (text, words, end) = parseWords(line.substring(tags.last().range.last + 1))
             tags.forEach { m ->
-                val min = m.groupValues[1].toLong()
-                val sec = m.groupValues[2].toLong()
-                val frac = m.groupValues[3]
-                val ms = when (frac.length) { 0 -> 0L; 1 -> frac.toLong() * 100; 2 -> frac.toLong() * 10; else -> frac.take(3).toLong() }
-                out += LrcLine(min * 60_000 + sec * 1000 + ms, text)
+                val t = tagMs(m.groupValues[1], m.groupValues[2], m.groupValues[3])
+                out += LrcLine(t, text, words, end)
             }
         }
         return out.sortedBy { it.timeMs }
