@@ -55,15 +55,48 @@ object KaraokeEngine {
 
     fun deleteModel(ctx: Context) { modelDir(ctx).deleteRecursively() }
 
-    fun key(mediaId: String) = mediaId.replace(Regex("[^A-Za-z0-9_]"), "_")
+    fun key(mediaId: String) = mediaId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+
+    /** Thông tin một beat đã tạo */
+    data class BeatInfo(val mediaId: String?, val title: String, val artist: String, val ytId: String?, val file: File)
+
+    private fun metaFile(ctx: Context, mediaId: String) = File(beatDir(ctx), key(mediaId) + ".json")
+
+    fun saveMeta(ctx: Context, mediaId: String, title: String, artist: String, ytId: String?) {
+        try {
+            metaFile(ctx, mediaId).writeText(org.json.JSONObject().put("id", mediaId).put("title", title)
+                .put("artist", artist).put("yt", ytId ?: "").toString())
+        } catch (_: Exception) {}
+    }
+
+    /** Danh sách beat (đọc thông tin kèm theo; beat cũ chưa có thông tin thì chỉ có tên file) */
+    fun list(ctx: Context): List<BeatInfo> = beats(ctx).map { f ->
+        val m = File(f.parentFile, f.nameWithoutExtension + ".json")
+        try {
+            val o = org.json.JSONObject(m.readText())
+            BeatInfo(o.optString("id").ifBlank { null }, o.optString("title"), o.optString("artist"),
+                o.optString("yt").ifBlank { null }, f)
+        } catch (_: Exception) {
+            BeatInfo(null, f.nameWithoutExtension, "", null, f)
+        }
+    }.sortedByDescending { it.file.lastModified() }
 
     /** File beat đã tạo cho bài này (nếu có) */
     fun beatFile(ctx: Context, mediaId: String): File? =
         File(beatDir(ctx), key(mediaId) + ".m4a").takeIf { it.exists() && it.length() > 0 }
 
     fun beats(ctx: Context): List<File> = beatDir(ctx).listFiles()?.filter { it.extension == "m4a" } ?: emptyList()
-    fun deleteBeat(ctx: Context, mediaId: String) { File(beatDir(ctx), key(mediaId) + ".m4a").delete() }
-    fun deleteAllBeats(ctx: Context) { beats(ctx).forEach { it.delete() } }
+    /** Xóa beat; trả về true nếu file không còn */
+    fun deleteBeat(ctx: Context, mediaId: String): Boolean {
+        val f = File(beatDir(ctx), key(mediaId) + ".m4a")
+        metaFile(ctx, mediaId).delete()
+        return !f.exists() || f.delete()
+    }
+    fun deleteBeatFile(f: File): Boolean {
+        File(f.parentFile, f.nameWithoutExtension + ".json").delete()
+        return !f.exists() || f.delete()
+    }
+    fun deleteAllBeats(ctx: Context) { beatDir(ctx).listFiles()?.forEach { it.delete() } }
 
     /** Tải gói mô hình (một lần), giải nén và kiểm tra mã băm từng file. */
     suspend fun ensureModel(ctx: Context, onProgress: (Float) -> Unit) = withContext(Dispatchers.IO) {
@@ -259,7 +292,8 @@ object KaraokeEngine {
     /**
      * Tạo beat cho bài. onStage(tên bước, tiến độ 0..1). Trả về file beat.
      */
-    suspend fun createBeat(ctx: Context, mediaId: String, uri: Uri, onStage: (String, Float) -> Unit): File =
+    suspend fun createBeat(ctx: Context, mediaId: String, uri: Uri, title: String, artist: String, ytId: String?,
+                           onStage: (String, Float) -> Unit): File =
         withContext(Dispatchers.Default) {
             if (!modelReady(ctx)) {
                 onStage("Đang tải mô hình AI (~$MODEL_DOWNLOAD_MB MB, chỉ lần đầu)", 0f)
@@ -299,7 +333,9 @@ object KaraokeEngine {
             try {
                 encode(beat, tmp) { onStage("Đang lưu bản beat", it) }
                 val dst = File(beatDir(ctx), key(mediaId) + ".m4a")
+                dst.delete()
                 if (!tmp.renameTo(dst)) error("Không lưu được file beat")
+                saveMeta(ctx, mediaId, title, artist, ytId)
                 dst
             } finally {
                 tmp.delete()

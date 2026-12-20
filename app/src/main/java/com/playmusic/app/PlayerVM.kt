@@ -521,6 +521,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         playlists = loadPlaylists()
         updateTasteSummary()
         NewPipeSource.preferLowData = prefs.getBoolean("audio_low", false)
+        refreshBeats()
         val token = SessionToken(app, ComponentName(app, PlayerService::class.java))
         val future = MediaController.Builder(app, token).buildAsync()
         future.addListener({
@@ -940,7 +941,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
             lyricsLoading = true
             try {
                 val dur = if (durationMs > 0) durationMs else (currentLocalSong()?.durationMs ?: 0L)
-                val r = Lyrics.find(ctx, title, artist, dur, force)
+                val r = Lyrics.find(ctx, key, title, artist, dur, currentYtId(), force)
                 if (lyricsKey == key) lyrics = r
             } catch (e: Exception) {
                 if (lyricsKey == key) lyricsError = "Không tải được lời (kiểm tra mạng)"
@@ -1002,12 +1003,25 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         private set
     var karaokeProgress by mutableStateOf(0f)
         private set
-    /** tăng khi có beat mới / xóa beat, để giao diện cập nhật */
-    var beatVersion by mutableIntStateOf(0)
+    /** danh sách beat đã tạo (cả bài trên máy và YouTube) */
+    var beatList by mutableStateOf<List<KaraokeEngine.BeatInfo>>(emptyList())
         private set
+    /** mediaId đang phát bằng beat (không dựa vào đường dẫn file vì trình điều khiển không trả về) */
+    private var beatActiveFor: String? = null
     private var karaokeJob: kotlinx.coroutines.Job? = null
+    /** bài đang được tách giọng (để hiện tiến độ đúng chỗ) */
+    var karaokeTitle by mutableStateOf<String?>(null)
+        private set
+    var karaokeTargetId by mutableStateOf<String?>(null)
+        private set
 
-    fun hasBeat(mediaId: String?): Boolean { beatVersion; return mediaId != null && KaraokeEngine.beatFile(ctx, mediaId) != null }
+    fun refreshBeats() { beatList = KaraokeEngine.list(ctx) }
+
+    fun hasBeat(mediaId: String?): Boolean {
+        if (mediaId == null) return false
+        val k = KaraokeEngine.key(mediaId)
+        return beatList.any { it.file.nameWithoutExtension == k }
+    }
 
     /** Thay bài đang phát bằng bản khác (beat/gốc) nhưng giữ vị trí và trạng thái phát */
     private fun swapCurrent(item: MediaItem) {
@@ -1020,26 +1034,45 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         c.playWhenReady = play
     }
 
-    private fun isBeatPlaying(): Boolean = current?.localConfiguration?.uri?.path?.contains("/karaoke/") == true
+    private fun isBeatPlaying(): Boolean = beatActiveFor != null && beatActiveFor == current?.mediaId
+
+    private fun beatItemFor(mediaId: String): MediaItem? {
+        val f = KaraokeEngine.beatFile(ctx, mediaId) ?: return null
+        val uri = android.net.Uri.fromFile(f)
+        library.firstOrNull { it.mediaId == mediaId }?.let { return it.toMediaItem().buildUpon().setUri(uri).build() }
+        if (mediaId.startsWith("yt:")) {
+            val id = mediaId.removePrefix("yt:")
+            val info = beatList.firstOrNull { it.ytId == id }
+            val yt = ytItems[id] ?: YtItem(id, info?.title ?: "YouTube", info?.artist ?: "YouTube", 0,
+                "https://i.ytimg.com/vi/$id/mqdefault.jpg", "https://www.youtube.com/watch?v=$id").also { ytItems[id] = it }
+            return yt.toMediaItem(uri.toString())
+        }
+        return null
+    }
 
     private fun restoreOriginal() {
-        if (!isBeatPlaying()) return
-        val song = currentLocalSong() ?: return
-        swapCurrent(song.toMediaItem())
+        val id = beatActiveFor ?: return
+        beatActiveFor = null
+        if (current?.mediaId != id) return
+        library.firstOrNull { it.mediaId == id }?.let { swapCurrent(it.toMediaItem()); return }
+        if (id.startsWith("yt:")) {
+            val yt = ytItems[id.removePrefix("yt:")] ?: return
+            viewModelScope.launch {
+                try { swapCurrent(yt.toMediaItem(YouTube.streamUrl(ctx, yt))) } catch (_: Exception) {}
+            }
+        }
     }
 
     fun setKaraoke(mode: Int) {
-        val song = currentLocalSong()
+        val id = current?.mediaId
         when (mode) {
             0 -> { KaraokeProcessor.enabled = false; restoreOriginal() }
             1 -> { restoreOriginal(); KaraokeProcessor.enabled = true }
             2 -> {
-                val f = song?.let { KaraokeEngine.beatFile(ctx, it.mediaId) }
-                if (song == null || f == null) { status = "Chưa có beat AI cho bài này"; return }
+                val item = id?.let { beatItemFor(it) }
+                if (id == null || item == null) { status = "Chưa có beat AI cho bài này"; return }
                 KaraokeProcessor.enabled = false
-                if (!isBeatPlaying()) swapCurrent(
-                    song.toMediaItem().buildUpon().setUri(android.net.Uri.fromFile(f)).build()
-                )
+                if (!isBeatPlaying()) { swapCurrent(item); beatActiveFor = id }
             }
         }
         karaokeMode = mode
@@ -1051,35 +1084,35 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         showKaraoke = false
     }
 
+    private var pendingKaraoke: Pair<String, Int>? = null
+
     /** Khi chuyển bài trong lúc karaoke: dùng beat nếu bài mới đã có, không thì giảm giọng nhanh */
     private fun onKaraokeTransition() {
-        pendingKaraoke?.let { (id, mode) ->
-            if (current?.mediaId == id) { pendingKaraoke = null; setKaraoke(mode); return }
+        val id = current?.mediaId
+        if (beatActiveFor != null && beatActiveFor != id) beatActiveFor = null
+        pendingKaraoke?.let { (pid, mode) ->
+            if (id == pid) { pendingKaraoke = null; setKaraoke(mode); return }
         }
         if (!showKaraoke || karaokeMode != 2 || isBeatPlaying()) return
-        val song = currentLocalSong()
-        if (song != null && KaraokeEngine.beatFile(ctx, song.mediaId) != null) setKaraoke(2)
+        if (hasBeat(id)) setKaraoke(2)
         else { setKaraoke(1); status = "Bài này chưa có beat AI, đang dùng giảm giọng nhanh" }
     }
 
-    /** bài đang được tách giọng (để hiện tiến độ đúng chỗ) */
-    var karaokeSong by mutableStateOf<Song?>(null)
-        private set
-
-    fun createBeat(target: Song? = null) {
-        val song = target ?: currentLocalSong() ?: run { status = "Chỉ tạo beat được cho bài trên máy (bài YouTube cần tải về trước)"; return }
+    private fun runBeatJob(mediaId: String, title: String, artist: String, ytId: String?, source: suspend () -> android.net.Uri, cleanup: () -> Unit = {}) {
         if (karaokeJob?.isActive == true) { status = "Đang tách giọng bài khác, đợi xong nhé"; return }
-        karaokeSong = song
+        karaokeTitle = title
+        karaokeTargetId = mediaId
         karaokeJob = viewModelScope.launch {
             karaokeStage = "Đang chuẩn bị"
             karaokeProgress = 0f
             try {
-                KaraokeEngine.createBeat(ctx, song.mediaId, song.uri) { stage, p ->
+                val uri = source()
+                KaraokeEngine.createBeat(ctx, mediaId, uri, title, artist, ytId) { stage, p ->
                     karaokeStage = stage; karaokeProgress = p
                 }
-                beatVersion++
-                status = "Đã tạo beat: ${song.title}"
-                if (current?.mediaId == song.mediaId && showKaraoke) setKaraoke(2)
+                refreshBeats()
+                status = "Đã tạo beat: $title"
+                if (current?.mediaId == mediaId && showKaraoke) setKaraoke(2)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 status = "Đã hủy tách giọng"
             } catch (e: OutOfMemoryError) {
@@ -1087,27 +1120,41 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 status = "Tách giọng thất bại: ${e.message?.take(120)}"
             } finally {
+                cleanup()
                 karaokeStage = null
-                karaokeSong = null
+                karaokeTitle = null
+                karaokeTargetId = null
             }
         }
     }
 
-    /** Các bài đã có beat AI */
-    fun beatSongs(): List<Song> {
-        beatVersion
-        val keys = KaraokeEngine.beats(ctx).map { it.nameWithoutExtension }.toSet()
-        return library.filter { KaraokeEngine.key(it.mediaId) in keys }
+    /** Tạo beat cho bài trên máy (mặc định: bài đang phát) */
+    fun createBeat(target: Song? = null) {
+        val song = target ?: currentLocalSong()
+        if (song == null) { currentYtItem()?.let { createBeatYt(it) } ?: run { status = "Hãy chọn một bài để tạo beat" }; return }
+        val ytId = song.uri.lastPathSegment?.let { prefs.getString("ytid_$it", null) }
+        runBeatJob(song.mediaId, song.title, song.artist, ytId, { song.uri })
     }
 
-    private var pendingKaraoke: Pair<String, Int>? = null
+    /** Tạo beat cho bài YouTube: tải tạm âm thanh rồi tách (không lưu bài gốc vào máy) */
+    fun createBeatYt(item: YtItem) {
+        ytItems[item.id] = item
+        val tmp = java.io.File(ctx.cacheDir, "kara_src_${item.id}.m4a")
+        runBeatJob("yt:${item.id}", item.title, item.channel, item.id, {
+            karaokeStage = "Đang tải âm thanh từ YouTube"
+            withContext(Dispatchers.IO) {
+                val pick = NewPipeSource.audio(item, forDownload = true)
+                fetchYtTo(pick.url, tmp) { done, total -> if (total > 0) karaokeProgress = done.toFloat() / total }
+            }
+            android.net.Uri.fromFile(tmp)
+        }, { tmp.delete() })
+    }
 
     /** Từ tab Karaoke: phát bài và mở màn hình hát (beat AI nếu có, không thì giảm giọng) */
     fun startKaraoke(song: Song, list: List<Song>) {
         val mode = if (hasBeat(song.mediaId)) 2 else 1
         if (current?.mediaId == song.mediaId) {
-            setKaraoke(mode)
-            controller?.play()
+            setKaraoke(mode); controller?.play()
         } else {
             pendingKaraoke = song.mediaId to mode
             val l = list.ifEmpty { listOf(song) }
@@ -1116,27 +1163,117 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         showKaraoke = true
     }
 
-    /** Mở màn hình hát cho bài đang phát (kể cả bài YouTube: dùng giảm giọng) */
+    /** Hát bài YouTube: có beat thì phát beat, chưa có thì nghe trực tuyến với giảm giọng */
+    fun startKaraokeYt(item: YtItem) {
+        ytItems[item.id] = item
+        val id = "yt:${item.id}"
+        if (hasBeat(id)) {
+            val beat = beatItemFor(id) ?: return
+            videoPlayer?.pause()
+            ytQueue = emptyList()
+            setSource("Karaoke")
+            controller?.apply { setMediaItem(beat); prepare(); play() }
+            beatActiveFor = id
+            KaraokeProcessor.enabled = false
+            karaokeMode = 2
+        } else {
+            pendingKaraoke = id to 1
+            playYoutube(item, "Karaoke")
+        }
+        showKaraoke = true
+    }
+
+    /** Mở màn hình hát cho bài đang phát */
     fun karaokeCurrent() {
         if (current == null) return
         setKaraoke(if (hasBeat(current?.mediaId)) 2 else 1)
         showKaraoke = true
     }
 
+    /** Phát lại một beat từ danh sách beat */
+    fun playBeat(b: KaraokeEngine.BeatInfo) {
+        val id = b.mediaId
+        if (id == null) { status = "Beat cũ thiếu thông tin, hãy tạo lại"; return }
+        library.firstOrNull { it.mediaId == id }?.let { startKaraoke(it, listOf(it)); return }
+        if (b.ytId != null) {
+            startKaraokeYt(ytItems[b.ytId] ?: YtItem(b.ytId, b.title, b.artist, 0,
+                "https://i.ytimg.com/vi/${b.ytId}/mqdefault.jpg", "https://www.youtube.com/watch?v=${b.ytId}"))
+        } else status = "Bài gốc không còn trên máy"
+    }
+
     fun cancelBeat() { karaokeJob?.cancel() }
 
+    fun deleteBeat(b: KaraokeEngine.BeatInfo) {
+        if (b.mediaId != null && b.mediaId == beatActiveFor) setKaraoke(0)
+        val ok = KaraokeEngine.deleteBeatFile(b.file)
+        refreshBeats()
+        status = if (ok) "Đã xóa beat: ${b.title}" else "Không xóa được beat: ${b.title}"
+    }
+
     fun deleteBeatOf(mediaId: String) {
-        if (current?.mediaId == mediaId && isBeatPlaying()) setKaraoke(0)
-        KaraokeEngine.deleteBeat(ctx, mediaId); beatVersion++
+        beatList.firstOrNull { it.file.nameWithoutExtension == KaraokeEngine.key(mediaId) }?.let { deleteBeat(it) }
     }
 
     fun deleteAllBeats() {
-        if (isBeatPlaying()) setKaraoke(0)
-        KaraokeEngine.deleteAllBeats(ctx); beatVersion++
-        status = "Đã xóa toàn bộ beat karaoke"
+        if (beatActiveFor != null) setKaraoke(0)
+        KaraokeEngine.deleteAllBeats(ctx)
+        refreshBeats()
+        status = if (beatList.isEmpty()) "Đã xóa toàn bộ beat karaoke" else "Còn ${beatList.size} beat chưa xóa được"
     }
 
-    fun beatStats(): Pair<Int, Long> { beatVersion; val b = KaraokeEngine.beats(ctx); return b.size to b.sumOf { it.length() } }
+    fun beatStats(): Pair<Int, Long> = beatList.size to beatList.sumOf { it.file.length() }
+
+    // ---- Tìm bài YouTube trong tab Karaoke ----
+    var karaokeQuery by mutableStateOf("")
+    var karaokeYt by mutableStateOf<List<YtItem>>(emptyList())
+        private set
+    var karaokeSearching by mutableStateOf(false)
+        private set
+    fun searchKaraokeYt() {
+        val q = karaokeQuery.trim()
+        if (q.isEmpty()) return
+        viewModelScope.launch {
+            karaokeSearching = true
+            karaokeYt = try { NewPipeSource.search(q) } catch (e: Exception) {
+                status = "Không tìm được: ${e.message?.take(80)}"; emptyList()
+            }
+            karaokeSearching = false
+        }
+    }
+
+    // ---- Lời bài hát: tìm thủ công ----
+    var lyricCandidates by mutableStateOf<List<Lyrics.Candidate>>(emptyList())
+        private set
+    var lyricSearching by mutableStateOf(false)
+        private set
+    fun searchLyricsManual(q: String) {
+        viewModelScope.launch {
+            lyricSearching = true
+            lyricCandidates = try { Lyrics.searchLrclib(q) } catch (_: Exception) { status = "Không tìm được lời (kiểm tra mạng)"; emptyList() }
+            lyricSearching = false
+        }
+    }
+    fun chooseLyrics(c: Lyrics.Candidate) {
+        val id = current?.mediaId ?: return
+        Lyrics.saveManual(ctx, id, c.raw)
+        loadLyrics(force = true)
+    }
+    /** mã video YouTube của bài đang phát (bài YouTube, hoặc bài đã tải từ YouTube) */
+    fun currentYtId(): String? {
+        val id = current?.mediaId ?: return null
+        if (id.startsWith("yt:")) return id.removePrefix("yt:")
+        return currentLocalSong()?.uri?.lastPathSegment?.let { prefs.getString("ytid_$it", null) }
+    }
+    fun useYoutubeCaptions() {
+        val id = current?.mediaId ?: return
+        val yt = currentYtId() ?: run { status = "Bài này không có nguồn YouTube để lấy phụ đề"; return }
+        viewModelScope.launch {
+            lyricsLoading = true
+            val r = try { Lyrics.useYoutubeCaptions(ctx, id, yt) } catch (_: Exception) { null }
+            lyricsLoading = false
+            if (r == null) status = "Video YouTube này không có phụ đề" else { lyrics = r; lyricsError = null }
+        }
+    }
 
     // ---- Car Mode ----
     var carMode by mutableStateOf(false)

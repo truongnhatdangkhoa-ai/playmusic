@@ -417,7 +417,9 @@ fun LyricsScreen(vm: PlayerVM, onClose: () -> Unit) {
     val key = vm.current?.mediaId
     LaunchedEffect(key) { vm.loadLyrics() }
     var pos by remember { mutableLongStateOf(vm.livePosition()) }
+    var manual by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { while (true) { pos = vm.livePosition(); delay(200) } }
+    if (manual) LyricsSearchSheet(vm) { manual = false }
     Box(Modifier.fillMaxSize()) {
         ArtBackdrop(vm)
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
@@ -427,6 +429,8 @@ fun LyricsScreen(vm: PlayerVM, onClose: () -> Unit) {
                     Text(vm.current?.mediaMetadata?.title?.toString() ?: "", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(vm.current?.mediaMetadata?.artist?.toString() ?: "", color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 1)
                 }
+                RoundIcon(Icons.Rounded.ManageSearch, "Tìm lời thủ công") { manual = true }
+                Spacer(Modifier.width(8.dp))
                 RoundIcon(if (vm.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Phát/Tạm dừng") { vm.togglePlay() }
             }
             val r = vm.lyrics
@@ -436,7 +440,7 @@ fun LyricsScreen(vm: PlayerVM, onClose: () -> Unit) {
                 r is LyricsResult.Synced -> SyncedLyrics(r.lines, pos) { vm.seekTo(it) }
                 r is LyricsResult.Plain -> Text(r.text, style = MaterialTheme.typography.titleMedium, lineHeight = MaterialTheme.typography.titleMedium.lineHeight * 1.3f,
                     modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp))
-                r is LyricsResult.NotFound -> LyricsMessage("Chưa tìm thấy lời cho bài này.", "Tìm lại") { vm.loadLyrics(force = true) }
+                r is LyricsResult.NotFound -> LyricsMessage("Chưa tìm thấy lời cho bài này.", "Tìm thủ công") { manual = true }
                 else -> {}
             }
         }

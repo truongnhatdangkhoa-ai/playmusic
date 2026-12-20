@@ -48,7 +48,10 @@ fun KaraokeScreen(vm: PlayerVM, onClose: () -> Unit) {
     val item = vm.current
     val song = vm.currentLocalSong()
     val isYt = item?.mediaId?.startsWith("yt:") == true
-    val hasBeat = vm.hasBeat(song?.mediaId)
+    val hasBeat = vm.hasBeat(item?.mediaId)
+    val ytItem = vm.currentYtItem()
+    var manual by remember { mutableStateOf(false) }
+    if (manual) LyricsSearchSheet(vm) { manual = false }
     LaunchedEffect(item?.mediaId) { vm.loadLyrics() }
     var pos by remember { mutableLongStateOf(vm.livePosition()) }
     LaunchedEffect(Unit) { while (true) { pos = vm.livePosition(); delay(80) } }
@@ -67,6 +70,7 @@ fun KaraokeScreen(vm: PlayerVM, onClose: () -> Unit) {
                     Text(item?.mediaMetadata?.artist?.toString() ?: "", color = Color.White.copy(alpha = 0.7f),
                         style = MaterialTheme.typography.bodySmall, maxLines = 1)
                 }
+                IconButton(onClick = { manual = true }) { Icon(Icons.Rounded.ManageSearch, "Tìm lời thủ công", tint = Color.White) }
             }
             // ---- chọn chế độ âm thanh ----
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 10.dp)) {
@@ -89,7 +93,7 @@ fun KaraokeScreen(vm: PlayerVM, onClose: () -> Unit) {
             // ---- tạo beat AI ----
             val stage = vm.karaokeStage
             when {
-                stage != null && vm.karaokeSong?.mediaId == song?.mediaId -> Column(Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(14.dp))
+                stage != null && vm.karaokeTargetId == item?.mediaId -> Column(Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(14.dp))
                     .background(Color.White.copy(alpha = 0.08f)).padding(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("$stage… ${(vm.karaokeProgress * 100).toInt()}%", color = Color.White, style = MaterialTheme.typography.bodyMedium,
@@ -101,7 +105,7 @@ fun KaraokeScreen(vm: PlayerVM, onClose: () -> Unit) {
                     Text("Giữ app mở trong lúc tách. Máy có thể ấm lên.", color = Color.White.copy(alpha = 0.6f),
                         style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 6.dp))
                 }
-                song != null && !hasBeat && stage == null -> Row(
+                (song != null || ytItem != null) && !hasBeat && stage == null -> Row(
                     Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.08f))
                         .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -109,15 +113,14 @@ fun KaraokeScreen(vm: PlayerVM, onClose: () -> Unit) {
                     Icon(Icons.Rounded.AutoAwesome, null, tint = PmPrimary)
                     Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                         Text("Tách giọng bằng AI", color = Color.White, style = MaterialTheme.typography.titleSmall)
-                        Text(if (KaraokeEngine.modelReady(LocalView.current.context)) "Mất khoảng 1–3 phút, beat được lưu để lần sau hát ngay"
+                        Text(if (song == null) "Tải tạm âm thanh từ YouTube rồi tách (1–3 phút), beat được lưu lại"
+                            else if (KaraokeEngine.modelReady(LocalView.current.context)) "Mất khoảng 1–3 phút, beat được lưu để lần sau hát ngay"
                             else "Lần đầu cần tải mô hình ~${KaraokeEngine.MODEL_DOWNLOAD_MB} MB, sau đó tách khoảng 1–3 phút",
                             color = Color.White.copy(alpha = 0.65f), style = MaterialTheme.typography.bodySmall)
                     }
                     Button(onClick = { vm.createBeat() }, colors = ButtonDefaults.buttonColors(containerColor = PmPrimary)) { Text("Tạo beat") }
                 }
-                stage != null -> Text("Đang tạo beat cho bài khác (${vm.karaokeSong?.title ?: ""}), xem ở tab Karaoke.",
-                    color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 10.dp))
-                isYt -> Text("Bài YouTube: dùng \"Giảm giọng\". Muốn có Beat AI, hãy tải bài về máy trước.",
+                stage != null -> Text("Đang tạo beat cho bài khác (${vm.karaokeTitle ?: ""}), xem ở tab Karaoke.",
                     color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 10.dp))
             }
             // ---- lời bài hát ----
@@ -131,7 +134,10 @@ fun KaraokeScreen(vm: PlayerVM, onClose: () -> Unit) {
                     else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Rounded.MicExternalOn, null, tint = PmPrimary, modifier = Modifier.size(56.dp))
                         Text(vm.lyricsError ?: "Chưa tìm thấy lời cho bài này", color = Color.White, modifier = Modifier.padding(top = 10.dp))
-                        TextButton(onClick = { vm.loadLyrics(force = true) }) { Text("Tìm lại", color = PmPrimary) }
+                        Row {
+                            TextButton(onClick = { manual = true }) { Text("Tìm thủ công", color = PmPrimary) }
+                            if (vm.currentYtId() != null) TextButton(onClick = { vm.useYoutubeCaptions() }) { Text("Phụ đề YouTube", color = PmPrimary) }
+                        }
                     }
                 }
             }

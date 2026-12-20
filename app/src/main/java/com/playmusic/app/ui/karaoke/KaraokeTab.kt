@@ -17,7 +17,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,30 +31,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 
-/** Tab Karaoke: chọn bài để hát, quản lý beat AI. Màn hình hát mở toàn màn hình. */
+/** Tab Karaoke: hát bài trên máy hoặc YouTube, tạo và quản lý beat AI. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun KaraokeTab(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
     val cs = MaterialTheme.colorScheme
+    var source by rememberSaveable { mutableIntStateOf(0) }       // 0 = trên máy, 1 = YouTube, 2 = beat đã tạo
     var query by rememberSaveable { mutableStateOf("") }
     var menu by remember { mutableStateOf<Song?>(null) }
-    val beats = vm.beatSongs()
+    var confirmDel by remember { mutableStateOf<KaraokeEngine.BeatInfo?>(null) }
     val songs = vm.sorted(filterSongs(vm.library, query))
-    val beatIds = beats.map { it.mediaId }.toSet()
+    val beatKeys = vm.beatList.map { it.file.nameWithoutExtension }.toSet()
+
     LazyColumn(Modifier.fillMaxSize()) {
         item { PmTopBar("Karaoke", "Hát cùng beat, lời chạy theo nhạc") }
-        if (!granted) {
-            item {
-                EmptyState(Icons.Rounded.Mic, "Cần quyền đọc nhạc", "Cho phép đọc nhạc trên máy để chọn bài hát karaoke.") {
-                    Button(onClick = onGrant) { Text("Cấp quyền") }
-                }
-            }
-            return@LazyColumn
-        }
         // ---- đang phát ----
         vm.current?.let { cur ->
             item {
@@ -69,7 +65,7 @@ fun KaraokeTab(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
                         Text("ĐANG PHÁT", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
                         Text(cur.mediaMetadata.title?.toString() ?: "", color = Color.White, style = MaterialTheme.typography.titleMedium,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(if (vm.hasBeat(cur.mediaId)) "Đã có beat AI" else if (cur.mediaId.startsWith("yt:")) "Bài YouTube • giảm giọng" else "Chưa có beat • giảm giọng",
+                        Text(if (vm.hasBeat(cur.mediaId)) "Đã có beat AI" else "Chưa có beat • có thể dùng giảm giọng",
                             color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall)
                     }
                     Box(Modifier.size(48.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
@@ -79,14 +75,14 @@ fun KaraokeTab(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
             }
         }
         // ---- tiến độ tách giọng ----
-        vm.karaokeSong?.let { s ->
+        vm.karaokeTitle?.let { t ->
             item {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp).clip(RoundedCornerShape(16.dp))
                     .background(cs.surfaceVariant).padding(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.AutoAwesome, null, tint = cs.primary)
                         Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                            Text("Đang tạo beat: ${s.title}", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("Đang tạo beat: $t", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text("${vm.karaokeStage ?: "Đang chuẩn bị"}… ${(vm.karaokeProgress * 100).toInt()}%",
                                 color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                         }
@@ -98,77 +94,126 @@ fun KaraokeTab(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
                 }
             }
         }
-        // ---- hướng dẫn ngắn ----
+        // ---- chọn nguồn ----
         item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                InfoChip(Icons.Rounded.GraphicEq, "Giảm giọng", "Dùng ngay, mọi bài", Modifier.weight(1f))
-                InfoChip(Icons.Rounded.AutoAwesome, "Beat AI", "Tách giọng sạch, 1–3 phút/bài", Modifier.weight(1f))
-            }
-        }
-        // ---- bài đã có beat ----
-        if (beats.isNotEmpty() && query.isBlank()) {
-            item { SectionHeader("Đã có beat AI (${beats.size})") }
-            item {
-                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    itemsIndexed(beats, key = { _, s -> "b" + s.mediaId }) { _, s ->
-                        Column(Modifier.width(128.dp).clickable { vm.startKaraoke(s, beats) }) {
-                            Box {
-                                SongArt(s.uri, null, Modifier.size(128.dp), 14.dp)
-                                Box(Modifier.align(Alignment.BottomEnd).padding(6.dp).size(34.dp).clip(CircleShape).background(AccentBrush),
-                                    contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Mic, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
-                            }
-                            Text(s.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
-                            Text(s.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+                val opts = listOf("Trên máy", "YouTube", "Beat (${vm.beatList.size})")
+                opts.forEachIndexed { i, label ->
+                    SegmentedButton(selected = source == i, onClick = { source = i },
+                        shape = SegmentedButtonDefaults.itemShape(i, opts.size)) { Text(label, maxLines = 1) }
                 }
             }
         }
-        // ---- tất cả bài ----
-        item { SectionHeader("Chọn bài để hát") }
-        item {
-            PmSearchField(query, { query = it }, "Tìm bài hát, ca sĩ…", Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp))
-        }
-        if (songs.isEmpty()) item {
-            EmptyState(Icons.Rounded.MusicOff, "Không có bài nào", "Tải bài từ tab YouTube hoặc chép nhạc vào máy để hát karaoke.")
-        }
-        itemsIndexed(songs, key = { _, s -> s.mediaId }) { _, s ->
-            val has = s.mediaId in beatIds
-            SongItem(
-                s, vm.current?.mediaId == s.mediaId,
-                onClick = { vm.startKaraoke(s, songs) },
-                onMore = { menu = s },
-                subtitle = (if (has) "✓ Beat AI • " else "") + "${s.artist} • ${formatTime(s.durationMs)}"
-            )
+        when (source) {
+            // ===== bài trên máy =====
+            0 -> {
+                if (!granted) item {
+                    EmptyState(Icons.Rounded.Mic, "Cần quyền đọc nhạc", "Cho phép đọc nhạc trên máy để chọn bài hát karaoke.") {
+                        Button(onClick = onGrant) { Text("Cấp quyền") }
+                    }
+                } else {
+                    item { PmSearchField(query, { query = it }, "Tìm bài hát, ca sĩ…", Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)) }
+                    if (songs.isEmpty()) item {
+                        EmptyState(Icons.Rounded.MusicOff, "Không có bài nào", "Chuyển sang mục YouTube để hát bài trực tuyến.")
+                    }
+                    itemsIndexed(songs, key = { _, s -> s.mediaId }) { _, s ->
+                        val has = KaraokeEngine.key(s.mediaId) in beatKeys
+                        SongItem(s, vm.current?.mediaId == s.mediaId, onClick = { vm.startKaraoke(s, songs) }, onMore = { menu = s },
+                            subtitle = (if (has) "✓ Beat AI • " else "") + "${s.artist} • ${formatTime(s.durationMs)}")
+                    }
+                }
+            }
+            // ===== YouTube =====
+            1 -> {
+                item {
+                    PmSearchField(vm.karaokeQuery, { vm.karaokeQuery = it }, "Tìm bài trên YouTube để hát",
+                        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), onSearch = { vm.searchKaraokeYt() })
+                }
+                if (vm.karaokeSearching) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(20.dp)) }
+                if (!vm.karaokeSearching && vm.karaokeYt.isEmpty()) item {
+                    EmptyState(Icons.Rounded.SmartDisplay, "Hát bài trực tuyến",
+                        "Tìm bài trên YouTube rồi bấm Hát (giảm giọng ngay) hoặc Tạo beat AI (app tải tạm âm thanh để tách, không cần tải bài về).")
+                }
+                items(vm.karaokeYt, key = { "y" + it.id }) { y -> YtKaraokeRow(vm, y, "yt:${y.id}".let { KaraokeEngine.key(it) } in beatKeys) }
+            }
+            // ===== beat đã tạo =====
+            else -> {
+                if (vm.beatList.isEmpty()) item {
+                    EmptyState(Icons.Rounded.AutoAwesome, "Chưa có beat nào", "Chọn một bài ở mục Trên máy hoặc YouTube, bấm ⋮ hoặc Tạo beat AI.")
+                } else item {
+                    val (n, size) = vm.beatStats()
+                    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("$n beat • ${formatSize(size)}", color = cs.onSurfaceVariant, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { vm.deleteAllBeats() }) { Text("Xóa tất cả", color = cs.error) }
+                    }
+                }
+                items(vm.beatList, key = { it.file.name }) { b ->
+                    Row(Modifier.fillMaxWidth().clickable { vm.playBeat(b) }.padding(start = 20.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(52.dp).clip(RoundedCornerShape(12.dp)).background(AccentBrush), contentAlignment = Alignment.Center) {
+                            if (b.ytId != null) AsyncImage("https://i.ytimg.com/vi/${b.ytId}/mqdefault.jpg", null,
+                                contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                            else Icon(Icons.Rounded.Mic, null, tint = Color.White)
+                        }
+                        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                            Text(b.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                            Text((if (b.ytId != null) "YouTube • " else "Trên máy • ") + (b.artist.ifBlank { "" }) + " • " + formatSize(b.file.length()),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        }
+                        IconButton(onClick = { vm.playBeat(b) }) { Icon(Icons.Rounded.Mic, "Hát", tint = cs.primary) }
+                        IconButton(onClick = { confirmDel = b }) { Icon(Icons.Rounded.DeleteOutline, "Xóa beat", tint = cs.error) }
+                    }
+                }
+            }
         }
         item { Spacer(Modifier.height(16.dp)) }
     }
 
     menu?.let { s ->
-        val has = s.mediaId in beatIds
+        val has = KaraokeEngine.key(s.mediaId) in beatKeys
         ModalBottomSheet(onDismissRequest = { menu = null }, containerColor = cs.surface) {
             Text(s.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
             SheetAction(Icons.Rounded.Mic, if (has) "Hát với beat AI" else "Hát ngay (giảm giọng)") { vm.startKaraoke(s, songs); menu = null }
             if (!has) SheetAction(Icons.Rounded.AutoAwesome, "Tạo beat AI cho bài này") { vm.createBeat(s); menu = null }
             if (has) {
-                SheetAction(Icons.Rounded.Refresh, "Tạo lại beat AI") { vm.deleteBeatOf(s.mediaId); vm.createBeat(s); menu = null }
+                SheetAction(Icons.Rounded.Refresh, "Tạo lại beat AI") { vm.createBeat(s); menu = null }
                 SheetAction(Icons.Rounded.DeleteOutline, "Xóa beat AI", danger = true) { vm.deleteBeatOf(s.mediaId); menu = null }
             }
             Spacer(Modifier.height(24.dp))
         }
     }
+    confirmDel?.let { b ->
+        AlertDialog(
+            onDismissRequest = { confirmDel = null },
+            title = { Text("Xóa beat này?") },
+            text = { Text("\"${b.title}\" — chỉ xóa bản beat, bài gốc vẫn giữ nguyên.") },
+            confirmButton = { TextButton(onClick = { vm.deleteBeat(b); confirmDel = null }) { Text("Xóa", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { confirmDel = null }) { Text("Hủy") } }
+        )
+    }
 }
 
 @Composable
-private fun InfoChip(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String, modifier: Modifier) {
-    Row(modifier.clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-        Column(Modifier.padding(start = 8.dp)) {
-            Text(title, style = MaterialTheme.typography.labelLarge)
-            Text(sub, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall, maxLines = 2)
+private fun YtKaraokeRow(vm: PlayerVM, item: YtItem, hasBeat: Boolean) {
+    val cs = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        AsyncImage(item.thumbnail, null, contentScale = ContentScale.Crop,
+            modifier = Modifier.width(112.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(cs.surfaceVariant))
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(item.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Text("${item.channel} • ${formatTime(item.durationSec * 1000)}", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { vm.startKaraokeYt(item) }, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.height(32.dp)) {
+                    Icon(Icons.Rounded.Mic, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp))
+                    Text(if (hasBeat) "Hát (beat)" else "Hát", style = MaterialTheme.typography.labelMedium)
+                }
+                if (!hasBeat) FilledTonalButton(
+                    onClick = { vm.createBeatYt(item) }, enabled = vm.karaokeTitle == null,
+                    contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.height(32.dp)
+                ) { Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Tạo beat", style = MaterialTheme.typography.labelMedium) }
+            }
         }
     }
 }
