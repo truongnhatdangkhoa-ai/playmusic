@@ -84,16 +84,32 @@ object KaraokeEngine {
     /** File beat đã tạo cho bài này (nếu có) */
     fun beatFile(ctx: Context, mediaId: String): File? =
         File(beatDir(ctx), key(mediaId) + ".m4a").takeIf { it.exists() && it.length() > 0 }
+            ?: File(beatDir(ctx), key(mediaId) + ".wav").takeIf { it.exists() && it.length() > 44 }
 
-    fun beats(ctx: Context): List<File> = beatDir(ctx).listFiles()?.filter { it.extension == "m4a" } ?: emptyList()
+    /** Beat đã có: bản .m4a; bản .wav tạm (vừa tách xong, đang lưu ngầm) chỉ tính khi chưa có .m4a */
+    fun beats(ctx: Context): List<File> {
+        val all = beatDir(ctx).listFiles()?.filter { !it.name.contains(".tmp.") } ?: return emptyList()
+        val m4a = all.filter { it.extension == "m4a" }
+        val names = m4a.map { it.nameWithoutExtension }.toSet()
+        return m4a + all.filter { it.extension == "wav" && it.nameWithoutExtension !in names && it.length() > 44 }
+    }
+    /** Xóa các bản .wav tạm đã có .m4a (gọi lúc mở app, khi không còn phát) */
+    fun cleanupTemp(ctx: Context) {
+        val all = beatDir(ctx).listFiles() ?: return
+        all.filter { it.name.contains(".tmp.") }.forEach { it.delete() }
+        all.filter { it.extension == "wav" && File(it.parentFile, it.nameWithoutExtension + ".m4a").exists() }.forEach { it.delete() }
+    }
     /** Xóa beat; trả về true nếu file không còn */
     fun deleteBeat(ctx: Context, mediaId: String): Boolean {
         val f = File(beatDir(ctx), key(mediaId) + ".m4a")
+        val w = File(beatDir(ctx), key(mediaId) + ".wav")
         metaFile(ctx, mediaId).delete()
-        return !f.exists() || f.delete()
+        val okW = !w.exists() || w.delete()
+        return (!f.exists() || f.delete()) && okW
     }
     fun deleteBeatFile(f: File): Boolean {
         File(f.parentFile, f.nameWithoutExtension + ".json").delete()
+        listOf("m4a", "wav").map { File(f.parentFile, f.nameWithoutExtension + "." + it) }.filter { it != f }.forEach { it.delete() }
         return !f.exists() || f.delete()
     }
     fun deleteAllBeats(ctx: Context) { beatDir(ctx).listFiles()?.forEach { it.delete() } }
@@ -293,7 +309,7 @@ object KaraokeEngine {
      * Tạo beat cho bài. onStage(tên bước, tiến độ 0..1). Trả về file beat.
      */
     suspend fun createBeat(ctx: Context, mediaId: String, uri: Uri, title: String, artist: String, ytId: String?,
-                           onStage: (String, Float) -> Unit): File =
+                           onReady: suspend (File) -> Unit, onStage: (String, Float) -> Unit): File =
         withContext(Dispatchers.Default) {
             if (!modelReady(ctx)) {
                 onStage("Đang tải mô hình AI (~$MODEL_DOWNLOAD_MB MB, chỉ lần đầu)", 0f)
@@ -328,17 +344,40 @@ object KaraokeEngine {
             } finally {
                 vs.close(); asess.close(); opts.close()
             }
-            onStage("Đang lưu bản beat", 0f)
+            // Ghi WAV (rất nhanh) để hát được ngay; bản nén .m4a gọn hơn được lưu tiếp phía sau
+            val wav = File(beatDir(ctx), key(mediaId) + ".wav")
+            writeWav(beat, wav)
+            saveMeta(ctx, mediaId, title, artist, ytId)
+            onReady(wav)
+            onStage("Đang lưu beat (chạy ngầm)", 0f)
             val tmp = File(beatDir(ctx), key(mediaId) + ".tmp.m4a")
             try {
-                encode(beat, tmp) { onStage("Đang lưu bản beat", it) }
+                encode(beat, tmp) { onStage("Đang lưu beat (chạy ngầm)", it) }
                 val dst = File(beatDir(ctx), key(mediaId) + ".m4a")
                 dst.delete()
                 if (!tmp.renameTo(dst)) error("Không lưu được file beat")
-                saveMeta(ctx, mediaId, title, artist, ytId)
                 dst
             } finally {
                 tmp.delete()
             }
         }
+
+    /** Ghi PCM 16-bit stereo 44,1 kHz ra file WAV */
+    private fun writeWav(pcm: ShortArray, f: File) {
+        val dataLen = pcm.size * 2
+        java.io.BufferedOutputStream(java.io.FileOutputStream(f), 1 shl 16).use { o ->
+            val h = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            h.put("RIFF".toByteArray()).putInt(36 + dataLen).put("WAVE".toByteArray())
+            h.put("fmt ".toByteArray()).putInt(16).putShort(1).putShort(2).putInt(44100).putInt(44100 * 4).putShort(4).putShort(16)
+            h.put("data".toByteArray()).putInt(dataLen)
+            o.write(h.array())
+            val buf = java.nio.ByteBuffer.allocate(1 shl 16).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            var i = 0
+            while (i < pcm.size) {
+                buf.clear()
+                while (i < pcm.size && buf.remaining() >= 2) buf.putShort(pcm[i++])
+                o.write(buf.array(), 0, buf.position())
+            }
+        }
+    }
 }

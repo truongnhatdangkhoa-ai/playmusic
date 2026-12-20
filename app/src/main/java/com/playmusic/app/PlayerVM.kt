@@ -1010,6 +1010,9 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         if (karaokeMode == 2) KaraokeProcessor.enabled = on
     }
     var showKaraoke by mutableStateOf(false)
+    /** true khi đã tách xong và đang lưu bản beat nén phía sau */
+    var beatSaving by mutableStateOf(false)
+        private set
     var karaokeStage by mutableStateOf<String?>(null)
         private set
     var karaokeProgress by mutableStateOf(0f)
@@ -1018,7 +1021,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     var beatList by mutableStateOf<List<KaraokeEngine.BeatInfo>>(emptyList())
         private set
     // Phải nằm SAU khai báo beatList: Kotlin khởi tạo theo thứ tự trong file
-    init { refreshBeats() }
+    init { KaraokeEngine.cleanupTemp(ctx); refreshBeats() }
     /** mediaId đang phát bằng beat (không dựa vào đường dẫn file vì trình điều khiển không trả về) */
     private var beatActiveFor: String? = null
     private var karaokeJob: kotlinx.coroutines.Job? = null
@@ -1112,7 +1115,9 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     }
 
     private fun runBeatJob(mediaId: String, title: String, artist: String, ytId: String?, source: suspend () -> android.net.Uri, cleanup: () -> Unit = {}) {
-        if (karaokeJob?.isActive == true) { status = "Đang tách giọng bài khác, đợi xong nhé"; return }
+        if (karaokeJob?.isActive == true) {
+            status = if (beatSaving) "Đang lưu beat trước, chờ vài giây rồi thử lại" else "Đang tách giọng bài khác, đợi xong nhé"; return
+        }
         karaokeTitle = title
         karaokeTargetId = mediaId
         com.playmusic.app.karaoke.SpleeterCore.strong = beatStrong
@@ -1121,12 +1126,20 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
             karaokeProgress = 0f
             try {
                 val uri = source()
-                KaraokeEngine.createBeat(ctx, mediaId, uri, title, artist, ytId) { stage, p ->
+                KaraokeEngine.createBeat(ctx, mediaId, uri, title, artist, ytId, onReady = {
+                    // tách xong: hát được ngay, phần lưu beat chạy tiếp phía sau
+                    withContext(Dispatchers.Main) {
+                        cleanup()
+                        refreshBeats()
+                        beatSaving = true
+                        status = "Đã tách xong: $title. Hát được ngay, beat đang được lưu ngầm"
+                        if (current?.mediaId == mediaId) setKaraoke(2)
+                    }
+                }) { stage, p ->
                     karaokeStage = stage; karaokeProgress = p
                 }
                 refreshBeats()
-                status = "Đã tạo beat: $title"
-                if (current?.mediaId == mediaId && showKaraoke) setKaraoke(2)
+                status = "Đã lưu beat: $title"
             } catch (e: kotlinx.coroutines.CancellationException) {
                 status = "Đã hủy tách giọng"
             } catch (e: OutOfMemoryError) {
@@ -1135,6 +1148,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
                 status = "Tách giọng thất bại: ${e.message?.take(120)}"
             } finally {
                 cleanup()
+                beatSaving = false
                 karaokeStage = null
                 karaokeTitle = null
                 karaokeTargetId = null

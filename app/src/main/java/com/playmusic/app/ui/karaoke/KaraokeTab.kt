@@ -89,7 +89,7 @@ fun KaraokeTab(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
                         TextButton(onClick = { vm.cancelBeat() }) { Text("Hủy") }
                     }
                     LinearProgressIndicator(progress = { vm.karaokeProgress }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
-                    Text("Giữ app mở trong lúc tách. Máy có thể ấm lên.", color = cs.onSurfaceVariant,
+                    Text(if (vm.beatSaving) "Đã tách xong, có thể hát ngay. Beat đang được lưu ngầm." else "Giữ app mở trong lúc tách. Máy có thể ấm lên.", color = cs.onSurfaceVariant,
                         style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 6.dp))
                 }
             }

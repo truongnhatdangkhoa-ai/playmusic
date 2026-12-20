@@ -129,6 +129,8 @@ fun KaraokeScreen(vm: PlayerVM, onClose: () -> Unit) {
             // ---- tạo beat AI ----
             val stage = vm.karaokeStage
             when {
+                vm.beatSaving -> Text("✓ Đã tách xong, cứ hát. Đang lưu beat ngầm… ${(vm.karaokeProgress * 100).toInt()}%",
+                    color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
                 stage != null && vm.karaokeTargetId == item?.mediaId -> Column(Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(14.dp))
                     .background(Color.White.copy(alpha = 0.08f)).padding(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
