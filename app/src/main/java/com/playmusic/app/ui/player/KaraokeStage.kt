@@ -36,8 +36,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.playmusic.app.data.repository.LrcLine
 
-/** Màu kiểu karaoke: chữ chưa hát trắng viền xanh, chữ đã hát xanh viền trắng */
-private val KaraBlue = Color(0xFF1530E6)
+/** Mẫu B (hồng – vàng): chữ chưa hát trắng viền hồng, chữ đã hát vàng viền hồng đậm */
+private val KaraUnsungFill = Color.White
+private val KaraUnsungStroke = Color(0xFFC2185B)
+private val KaraSungFill = Color(0xFFFFD400)
+private val KaraSungStroke = Color(0xFF7A0F3A)
 private val KaraShadow = Shadow(Color.Black.copy(alpha = 0.6f), Offset(2f, 3f), 2f)
 
 /** Dòng lời để hiển thị (bỏ dòng trống) kèm thời điểm kết thúc */
@@ -135,13 +138,13 @@ private fun StageText(slot: Pair<StageLine, Float>?, pos: Long, leftAligned: Boo
                         xa + (xb - xa) * (local - i)
                     }
                 }
-                // chưa hát: viền xanh, ruột trắng
-                drawText(lay, KaraBlue, top, shadow = KaraShadow, drawStyle = stroke)
-                drawText(lay, Color.White, top)
-                // đã hát: viền trắng, ruột xanh
+                // chưa hát: viền hồng, ruột trắng
+                drawText(lay, KaraUnsungStroke, top, shadow = KaraShadow, drawStyle = stroke)
+                drawText(lay, KaraUnsungFill, top)
+                // đã hát: viền hồng đậm, ruột vàng
                 if (fx > 0f) clipRect(left = 0f, top = top.y - strokePx, right = x0 + fx, bottom = top.y + rowH + strokePx) {
-                    drawText(lay, Color.White, top, drawStyle = stroke)
-                    drawText(lay, KaraBlue, top)
+                    drawText(lay, KaraSungStroke, top, drawStyle = stroke)
+                    drawText(lay, KaraSungFill, top)
                 }
             }
         }
