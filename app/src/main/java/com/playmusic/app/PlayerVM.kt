@@ -996,6 +996,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     // ---- Karaoke ----
     /** 0 = bài gốc, 1 = giảm giọng nhanh, 2 = beat AI */
     var karaokeMode by mutableIntStateOf(0)
+        private set
     /** Tạo beat với mức lọc giọng mạnh */
     var beatStrong by mutableStateOf(prefs.getBoolean("beat_strong", true))
         private set
@@ -1008,7 +1009,6 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         prefs.edit().putBoolean("beat_extra", on).apply()
         if (karaokeMode == 2) KaraokeProcessor.enabled = on
     }
-        private set
     var showKaraoke by mutableStateOf(false)
     var karaokeStage by mutableStateOf<String?>(null)
         private set
