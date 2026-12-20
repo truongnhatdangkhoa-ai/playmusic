@@ -6,6 +6,9 @@ package com.playmusic.app.karaoke;
  * trả về phổ ước lượng; dựng mặt nạ mềm rồi biến đổi ngược. Xử lý theo từng khối để tiết kiệm bộ nhớ.
  */
 public final class SpleeterCore {
+    /** true: mặt nạ mũ 4 (lọc giọng mạnh hơn, đổi lại nhạc nền có thể hơi "khô"); false: mũ 2 như Spleeter gốc */
+    public static volatile boolean strong = true;
+
     /** Chạy mô hình: x có dạng [2][512][1024] (đã trải phẳng), trả về cùng dạng. */
     public interface Model { float[] run(boolean vocals, float[] x) throws Exception; }
     public interface Progress { void onProgress(int done, int total); }
@@ -77,8 +80,9 @@ public final class SpleeterCore {
                 for (int b = 0; b < HALF; b++) {
                     if (b < BINS) {
                         final int iL = t * BINS + b, iR = CHUNK * BINS + t * BINS + b;
-                        final float vl = v[iL] * v[iL], al = a[iL] * a[iL];
-                        final float vr = v[iR] * v[iR], ar = a[iR] * a[iR];
+                        float vl = v[iL] * v[iL], al = a[iL] * a[iL];
+                        float vr = v[iR] * v[iR], ar = a[iR] * a[iR];
+                        if (strong) { vl *= vl; al *= al; vr *= vr; ar *= ar; }   // mặt nạ mũ 4: lọc giọng triệt để hơn
                         mL = (al + 5e-11f) / (vl + al + 1e-10f);
                         mR = (ar + 5e-11f) / (vr + ar + 1e-10f);
                     } // dải trên 11 kHz: giữ mặt nạ của dải 1024 (nhạc nền giữ được âm cao)

@@ -996,6 +996,18 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     // ---- Karaoke ----
     /** 0 = bài gốc, 1 = giảm giọng nhanh, 2 = beat AI */
     var karaokeMode by mutableIntStateOf(0)
+    /** Tạo beat với mức lọc giọng mạnh */
+    var beatStrong by mutableStateOf(prefs.getBoolean("beat_strong", true))
+        private set
+    fun setBeatStrongPref(on: Boolean) { beatStrong = on; prefs.edit().putBoolean("beat_strong", on).apply() }
+    /** Khi hát bằng beat AI: lọc thêm phần giọng còn sót ở giữa */
+    var beatExtra by mutableStateOf(prefs.getBoolean("beat_extra", false))
+        private set
+    fun setBeatExtraPref(on: Boolean) {
+        beatExtra = on
+        prefs.edit().putBoolean("beat_extra", on).apply()
+        if (karaokeMode == 2) KaraokeProcessor.enabled = on
+    }
         private set
     var showKaraoke by mutableStateOf(false)
     var karaokeStage by mutableStateOf<String?>(null)
@@ -1072,7 +1084,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
             2 -> {
                 val item = id?.let { beatItemFor(it) }
                 if (id == null || item == null) { status = "Chưa có beat AI cho bài này"; return }
-                KaraokeProcessor.enabled = false
+                KaraokeProcessor.enabled = beatExtra
                 if (!isBeatPlaying()) { swapCurrent(item); beatActiveFor = id }
             }
         }
@@ -1103,6 +1115,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         if (karaokeJob?.isActive == true) { status = "Đang tách giọng bài khác, đợi xong nhé"; return }
         karaokeTitle = title
         karaokeTargetId = mediaId
+        com.playmusic.app.karaoke.SpleeterCore.strong = beatStrong
         karaokeJob = viewModelScope.launch {
             karaokeStage = "Đang chuẩn bị"
             karaokeProgress = 0f
@@ -1200,6 +1213,16 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
             startKaraokeYt(ytItems[b.ytId] ?: YtItem(b.ytId, b.title, b.artist, 0,
                 "https://i.ytimg.com/vi/${b.ytId}/mqdefault.jpg", "https://www.youtube.com/watch?v=${b.ytId}"))
         } else status = "Bài gốc không còn trên máy"
+    }
+
+    /** Tạo lại beat (vd. sau khi đổi mức lọc giọng) */
+    fun recreateBeat(b: KaraokeEngine.BeatInfo) {
+        val id = b.mediaId
+        if (id == null) { status = "Beat cũ thiếu thông tin, hãy tạo từ bài gốc"; return }
+        library.firstOrNull { it.mediaId == id }?.let { createBeat(it); return }
+        if (b.ytId != null) createBeatYt(ytItems[b.ytId] ?: YtItem(b.ytId, b.title, b.artist, 0,
+            "https://i.ytimg.com/vi/${b.ytId}/mqdefault.jpg", "https://www.youtube.com/watch?v=${b.ytId}"))
+        else status = "Bài gốc không còn trên máy"
     }
 
     fun cancelBeat() { karaokeJob?.cancel() }

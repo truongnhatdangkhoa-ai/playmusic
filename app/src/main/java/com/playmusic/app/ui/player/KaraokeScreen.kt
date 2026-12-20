@@ -121,6 +121,11 @@ fun KaraokeScreen(vm: PlayerVM, onClose: () -> Unit) {
                     ) { Text(label, maxLines = 1) }
                 }
             }
+            if (vm.karaokeMode == 2) Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Lọc thêm giọng còn sót", color = Color.White, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Switch(checked = vm.beatExtra, onCheckedChange = { vm.setBeatExtraPref(it) },
+                    colors = SwitchDefaults.colors(checkedTrackColor = PmPrimary))
+            }
             // ---- tạo beat AI ----
             val stage = vm.karaokeStage
             when {

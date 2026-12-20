@@ -138,6 +138,16 @@ fun KaraokeTab(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
             }
             // ===== beat đã tạo =====
             else -> {
+                item {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Lọc giọng mạnh khi tạo beat", style = MaterialTheme.typography.bodyLarge)
+                            Text("Bớt giọng còn sót, nhạc nền có thể hơi khô. Beat cũ cần \"Tạo lại\" để áp dụng.",
+                                color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(checked = vm.beatStrong, onCheckedChange = { vm.setBeatStrongPref(it) })
+                    }
+                }
                 if (vm.beatList.isEmpty()) item {
                     EmptyState(Icons.Rounded.AutoAwesome, "Chưa có beat nào", "Chọn một bài ở mục Trên máy hoặc YouTube, bấm ⋮ hoặc Tạo beat AI.")
                 } else item {
@@ -161,6 +171,7 @@ fun KaraokeTab(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
                                 maxLines = 1, overflow = TextOverflow.Ellipsis, color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                         }
                         IconButton(onClick = { vm.playBeat(b) }) { Icon(Icons.Rounded.Mic, "Hát", tint = cs.primary) }
+                        IconButton(onClick = { vm.recreateBeat(b) }, enabled = vm.karaokeTitle == null) { Icon(Icons.Rounded.Refresh, "Tạo lại beat") }
                         IconButton(onClick = { confirmDel = b }) { Icon(Icons.Rounded.DeleteOutline, "Xóa beat", tint = cs.error) }
                     }
                 }

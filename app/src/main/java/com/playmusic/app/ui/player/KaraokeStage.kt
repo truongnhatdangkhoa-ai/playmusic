@@ -38,7 +38,7 @@ import com.playmusic.app.data.repository.LrcLine
 
 /** Màu kiểu karaoke: chữ chưa hát trắng viền xanh, chữ đã hát xanh viền trắng */
 private val KaraBlue = Color(0xFF1530E6)
-private val KaraShadow = Shadow(Color.Black.copy(alpha = 0.55f), Offset(3f, 4f), 6f)
+private val KaraShadow = Shadow(Color.Black.copy(alpha = 0.6f), Offset(2f, 3f), 2f)
 
 /** Dòng lời để hiển thị (bỏ dòng trống) kèm thời điểm kết thúc */
 private data class StageLine(val line: LrcLine, val end: Long)
@@ -79,64 +79,89 @@ fun KaraokeStage(lines: List<LrcLine>, pos: Long, modifier: Modifier = Modifier,
     }
 }
 
+/** Một hàng chữ đã đo: bắt đầu ở ký tự [from] của dòng lời */
+private class Row(val from: Int, val layout: TextLayoutResult)
+
 @Composable
 private fun StageText(slot: Pair<StageLine, Float>?, pos: Long, leftAligned: Boolean, maxFont: TextUnit) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val padPx = with(density) { 10.dp.toPx() }
-        val availPx = (constraints.maxWidth - padPx * 2).toInt().coerceAtLeast(1)
+        val padPx = with(density) { 12.dp.toPx() }
+        val availPx = (constraints.maxWidth - padPx * 2).coerceAtLeast(1f)
         val text = slot?.first?.line?.text ?: ""
-        // cỡ chữ lớn nhất mà vẫn vừa 1 dòng
-        val layout: TextLayoutResult = remember(text, availPx, maxFont) {
-            fun measure(size: TextUnit) = measurer.measure(
-                text, TextStyle(fontSize = size, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.2.sp),
-                softWrap = false, maxLines = 1, constraints = Constraints(maxWidth = Constraints.Infinity)
+        val rows: List<Row> = remember(text, availPx, maxFont) {
+            fun measure(t: String, size: Float) = measurer.measure(
+                t, TextStyle(fontSize = size.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.3.sp),
+                softWrap = false, maxLines = 1, constraints = Constraints()
             )
-            val first = measure(maxFont)
-            if (first.size.width <= availPx) first
-            else measure((maxFont.value * availPx / first.size.width).coerceAtLeast(13f).sp)
+            val one = measure(text, maxFont.value)
+            if (one.size.width <= availPx || !text.contains(' ')) {
+                val size = if (one.size.width <= availPx) maxFont.value else (maxFont.value * availPx / one.size.width).coerceAtLeast(14f)
+                return@remember listOf(Row(0, if (size == maxFont.value) one else measure(text, size)))
+            }
+            // câu dài: ngắt thành 2 hàng ở khoảng trắng gần giữa (ưu tiên sau dấu phẩy)
+            val mid = text.length / 2
+            val spaces = text.indices.filter { text[it] == ' ' }
+            val comma = spaces.filter { it > 0 && text[it - 1] == ',' && kotlin.math.abs(it - mid) < text.length / 4 }
+            val cut = (comma.ifEmpty { spaces }).minBy { kotlin.math.abs(it - mid) }
+            val a = text.substring(0, cut); val b = text.substring(cut + 1)
+            val wa = measure(a, maxFont.value).size.width; val wb = measure(b, maxFont.value).size.width
+            val size = (maxFont.value * minOf(1f, availPx / maxOf(wa, wb))).coerceAtLeast(14f)
+            listOf(Row(0, measure(a, size)), Row(cut + 1, measure(b, size)))
         }
-        val strokePx = with(density) { layout.layoutInput.style.fontSize.toPx() } * 0.16f
-        val heightDp = with(density) { (layout.size.height + strokePx * 2).toDp() }
+        val fontPx = with(density) { rows.first().layout.layoutInput.style.fontSize.toPx() }
+        val strokePx = (fontPx * 0.085f).coerceIn(2f, 7f)
+        val rowH = rows.first().layout.size.height.toFloat()
+        val heightDp = with(density) { (rowH * rows.size + strokePx * 2).toDp() }
         Canvas(Modifier.fillMaxWidth().height(heightDp)) {
             if (slot == null || text.isBlank()) return@Canvas
-            val w = layout.size.width.toFloat()
-            val x0 = if (leftAligned) padPx else (size.width - padPx - w).coerceAtLeast(0f)
-            val top = Offset(x0, strokePx)
-            val fill = if (slot.second >= 0f) slot.second * w else fillWidth(slot.first, layout, pos)
-            val stroke = Stroke(width = strokePx, join = StrokeJoin.Round)
-            // chữ chưa hát: viền xanh, ruột trắng
-            drawText(layout, KaraBlue, top, shadow = KaraShadow, drawStyle = stroke)
-            drawText(layout, Color.White, top)
-            // phần đã hát: viền trắng, ruột xanh
-            if (fill > 0f) clipRect(right = x0 + fill) {
-                drawText(layout, Color.White, top, drawStyle = stroke)
-                drawText(layout, KaraBlue, top)
+            val filled = if (slot.second >= 0f) slot.second * text.length else fillChars(slot.first, pos)
+            val stroke = Stroke(width = strokePx, join = StrokeJoin.Round, miter = 2f)
+            rows.forEachIndexed { r, row ->
+                val lay = row.layout
+                val w = lay.size.width.toFloat()
+                val x0 = if (leftAligned) padPx else (size.width - padPx - w).coerceAtLeast(0f)
+                val top = Offset(x0, strokePx + r * rowH)
+                val len = lay.layoutInput.text.length
+                val local = filled - row.from
+                val fx = when {
+                    local <= 0f -> 0f
+                    local >= len -> w + strokePx
+                    else -> {
+                        val i = local.toInt()
+                        val xa = lay.getHorizontalPosition(i, true)
+                        val xb = lay.getHorizontalPosition((i + 1).coerceAtMost(len), true)
+                        xa + (xb - xa) * (local - i)
+                    }
+                }
+                // chưa hát: viền xanh, ruột trắng
+                drawText(lay, KaraBlue, top, shadow = KaraShadow, drawStyle = stroke)
+                drawText(lay, Color.White, top)
+                // đã hát: viền trắng, ruột xanh
+                if (fx > 0f) clipRect(left = 0f, top = top.y - strokePx, right = x0 + fx, bottom = top.y + rowH + strokePx) {
+                    drawText(lay, Color.White, top, drawStyle = stroke)
+                    drawText(lay, KaraBlue, top)
+                }
             }
         }
     }
 }
 
-/** Độ rộng (px) phần chữ đã hát tại thời điểm pos */
-private fun fillWidth(s: StageLine, layout: TextLayoutResult, pos: Long): Float {
+/** Số ký tự (có phần lẻ) đã hát tại thời điểm pos */
+private fun fillChars(s: StageLine, pos: Long): Float {
     val l = s.line
-    val w = layout.size.width.toFloat()
+    val len = l.text.length.toFloat()
     if (pos <= l.timeMs) return 0f
-    if (pos >= s.end) return w
-    val len = l.text.length
-    fun x(offset: Int) = layout.getHorizontalPosition(offset.coerceIn(0, len), true)
+    if (pos >= s.end) return len
     if (l.words.isNotEmpty()) {
         val k = l.words.indexOfLast { it.timeMs <= pos }
         if (k < 0) return 0f
         val word = l.words[k]
         val wEnd = l.words.getOrNull(k + 1)?.timeMs ?: s.end
         val p = ((pos - word.timeMs).toFloat() / (wEnd - word.timeMs).coerceAtLeast(1)).coerceIn(0f, 1f)
-        val a = x(word.start); val b = x(word.end)
-        // khoảng trống giữa hai chữ tô ngay khi sang chữ sau
-        return a + (b - a) * p
+        return word.start + (word.end - word.start) * p
     }
     // không có thời gian từng chữ: tô đều trong 90% thời gian của dòng
-    val p = ((pos - l.timeMs).toFloat() / ((s.end - l.timeMs) * 0.9f)).coerceIn(0f, 1f)
-    return w * p
+    return len * ((pos - l.timeMs).toFloat() / ((s.end - l.timeMs) * 0.9f)).coerceIn(0f, 1f)
 }
