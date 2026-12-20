@@ -8,6 +8,7 @@ import com.playmusic.app.models.*
 import com.playmusic.app.player.*
 import com.playmusic.app.ui.components.*
 import com.playmusic.app.ui.home.*
+import com.playmusic.app.ui.karaoke.*
 import com.playmusic.app.ui.library.*
 import com.playmusic.app.ui.settings.*
 import com.playmusic.app.ui.theme.*
@@ -108,7 +109,7 @@ private fun ActionTile(icon: ImageVector, label: String, active: Boolean, modifi
     ) {
         Icon(icon, null, tint = if (active) cs.primary else cs.onBackground, modifier = Modifier.size(24.dp))
         Spacer(Modifier.height(6.dp))
-        Text(label, style = MaterialTheme.typography.labelSmall, color = if (active) cs.primary else cs.onBackground,
+        Text(label, style = MaterialTheme.typography.labelMedium, color = if (active) cs.primary else cs.onBackground,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -254,10 +255,9 @@ fun NowPlayingScreen(vm: PlayerVM, onClose: () -> Unit) {
             )
             Spacer(Modifier.weight(0.2f))
             // ---- hàng chức năng ----
-            Row(Modifier.fillMaxWidth().padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ActionTile(Icons.Rounded.QueueMusic, "Hàng đợi", false, Modifier.weight(1f)) { sheet = "queue" }
                 ActionTile(Icons.Rounded.Lyrics, "Lời bài hát", false, Modifier.weight(1f)) { showLyrics = true }
-                ActionTile(Icons.Rounded.Mic, "Karaoke", vm.karaokeMode != 0, Modifier.weight(1f)) { vm.showKaraoke = true }
                 ActionTile(Icons.Rounded.Timer, if (remaining != null) formatTime(remaining!!) else "Hẹn giờ", timerActive, Modifier.weight(1f)) { sheet = "timer" }
                 ActionTile(Icons.Rounded.Equalizer, "Equalizer", eq.enabled, Modifier.weight(1f)) { sheet = "eq" }
             }

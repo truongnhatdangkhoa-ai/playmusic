@@ -8,6 +8,7 @@ import com.playmusic.app.models.*
 import com.playmusic.app.player.*
 import com.playmusic.app.ui.components.*
 import com.playmusic.app.ui.home.*
+import com.playmusic.app.ui.karaoke.*
 import com.playmusic.app.ui.library.*
 import com.playmusic.app.ui.settings.*
 import com.playmusic.app.ui.theme.*
@@ -88,7 +89,7 @@ fun KaraokeScreen(vm: PlayerVM, onClose: () -> Unit) {
             // ---- tạo beat AI ----
             val stage = vm.karaokeStage
             when {
-                stage != null -> Column(Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(14.dp))
+                stage != null && vm.karaokeSong?.mediaId == song?.mediaId -> Column(Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(14.dp))
                     .background(Color.White.copy(alpha = 0.08f)).padding(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("$stage… ${(vm.karaokeProgress * 100).toInt()}%", color = Color.White, style = MaterialTheme.typography.bodyMedium,
@@ -100,7 +101,7 @@ fun KaraokeScreen(vm: PlayerVM, onClose: () -> Unit) {
                     Text("Giữ app mở trong lúc tách. Máy có thể ấm lên.", color = Color.White.copy(alpha = 0.6f),
                         style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 6.dp))
                 }
-                song != null && !hasBeat -> Row(
+                song != null && !hasBeat && stage == null -> Row(
                     Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.08f))
                         .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -114,6 +115,8 @@ fun KaraokeScreen(vm: PlayerVM, onClose: () -> Unit) {
                     }
                     Button(onClick = { vm.createBeat() }, colors = ButtonDefaults.buttonColors(containerColor = PmPrimary)) { Text("Tạo beat") }
                 }
+                stage != null -> Text("Đang tạo beat cho bài khác (${vm.karaokeSong?.title ?: ""}), xem ở tab Karaoke.",
+                    color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 10.dp))
                 isYt -> Text("Bài YouTube: dùng \"Giảm giọng\". Muốn có Beat AI, hãy tải bài về máy trước.",
                     color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 10.dp))
             }

@@ -7,6 +7,7 @@ import com.playmusic.app.models.*
 import com.playmusic.app.player.*
 import com.playmusic.app.ui.components.*
 import com.playmusic.app.ui.home.*
+import com.playmusic.app.ui.karaoke.*
 import com.playmusic.app.ui.library.*
 import com.playmusic.app.ui.player.*
 import com.playmusic.app.ui.settings.*
@@ -54,7 +55,7 @@ object KaraokeEngine {
 
     fun deleteModel(ctx: Context) { modelDir(ctx).deleteRecursively() }
 
-    private fun key(mediaId: String) = mediaId.replace(Regex("[^A-Za-z0-9_]"), "_")
+    fun key(mediaId: String) = mediaId.replace(Regex("[^A-Za-z0-9_]"), "_")
 
     /** File beat đã tạo cho bài này (nếu có) */
     fun beatFile(ctx: Context, mediaId: String): File? =

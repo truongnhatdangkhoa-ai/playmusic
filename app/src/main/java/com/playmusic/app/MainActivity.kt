@@ -7,6 +7,7 @@ import com.playmusic.app.models.*
 import com.playmusic.app.player.*
 import com.playmusic.app.ui.components.*
 import com.playmusic.app.ui.home.*
+import com.playmusic.app.ui.karaoke.*
 import com.playmusic.app.ui.library.*
 import com.playmusic.app.ui.player.*
 import com.playmusic.app.ui.settings.*
@@ -58,6 +59,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material.icons.rounded.Home
@@ -150,7 +152,7 @@ fun AppRoot(vm: PlayerVM) {
         }
     }
     // nút Back ở tab khác Trang chủ: quay về Trang chủ
-    BackHandler(enabled = vm.mainTab != 0 && vm.libSub == null) { vm.mainTab = 0 }
+    BackHandler(enabled = vm.mainTab != TAB_HOME && vm.libSub == null) { vm.mainTab = TAB_HOME }
 
     val cs = androidx.compose.material3.MaterialTheme.colorScheme
     Box(Modifier.fillMaxSize().background(cs.background)) {
@@ -163,17 +165,18 @@ fun AppRoot(vm: PlayerVM) {
                     MiniPlayer(vm) { showNow = true }
                     NavigationBar(containerColor = cs.surface, tonalElevation = 0.dp) {
                         val items = listOf(
-                            Triple("Trang chủ", Icons.Rounded.Home, 0),
-                            Triple("Thư viện", Icons.Rounded.LibraryMusic, 1),
-                            Triple("YouTube", Icons.Rounded.SmartDisplay, 2),
-                            Triple("Cài đặt", Icons.Rounded.Settings, 3),
+                            Triple("Trang chủ", Icons.Rounded.Home, TAB_HOME),
+                            Triple("Thư viện", Icons.Rounded.LibraryMusic, TAB_LIBRARY),
+                            Triple("Karaoke", Icons.Rounded.Mic, TAB_KARAOKE),
+                            Triple("YouTube", Icons.Rounded.SmartDisplay, TAB_YOUTUBE),
+                            Triple("Cài đặt", Icons.Rounded.Settings, TAB_SETTINGS),
                         )
                         items.forEach { (label, icon, idx) ->
                             NavigationBarItem(
                                 selected = vm.mainTab == idx,
-                                onClick = { if (vm.mainTab == idx && idx == 1) vm.libSub = null; vm.mainTab = idx },
+                                onClick = { if (vm.mainTab == idx && idx == TAB_LIBRARY) vm.libSub = null; vm.mainTab = idx },
                                 icon = { Icon(icon, label) },
-                                label = { Text(label) },
+                                label = { Text(label, maxLines = 1, style = androidx.compose.material3.MaterialTheme.typography.labelSmall) },
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = cs.primary,
                                     selectedTextColor = cs.primary,
@@ -189,9 +192,10 @@ fun AppRoot(vm: PlayerVM) {
         ) { pad ->
             Box(Modifier.padding(pad).statusBarsPadding()) {
                 when (vm.mainTab) {
-                    0 -> HomeScreen(vm, granted) { launcher.launch(perms) }
-                    1 -> LibraryScreen(vm, granted) { launcher.launch(perms) }
-                    2 -> YouTubeScreen(vm)
+                    TAB_HOME -> HomeScreen(vm, granted) { launcher.launch(perms) }
+                    TAB_LIBRARY -> LibraryScreen(vm, granted) { launcher.launch(perms) }
+                    TAB_KARAOKE -> KaraokeTab(vm, granted) { launcher.launch(perms) }
+                    TAB_YOUTUBE -> YouTubeScreen(vm)
                     else -> SettingsScreen(vm)
                 }
             }

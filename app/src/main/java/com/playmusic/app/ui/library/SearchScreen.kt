@@ -8,6 +8,7 @@ import com.playmusic.app.models.*
 import com.playmusic.app.player.*
 import com.playmusic.app.ui.components.*
 import com.playmusic.app.ui.home.*
+import com.playmusic.app.ui.karaoke.*
 import com.playmusic.app.ui.player.*
 import com.playmusic.app.ui.settings.*
 import com.playmusic.app.ui.theme.*
@@ -73,7 +74,7 @@ fun GlobalSearchScreen(vm: PlayerVM, onClose: () -> Unit) {
                         headlineContent = { Text("Tìm \"$q\" trên YouTube") },
                         leadingContent = { Icon(Icons.Rounded.SmartDisplay, null, tint = MaterialTheme.colorScheme.primary) },
                         modifier = Modifier.clickable {
-                            onClose(); vm.mainTab = 2; vm.onQueryChange(q); vm.search()
+                            onClose(); vm.mainTab = TAB_YOUTUBE; vm.onQueryChange(q); vm.search()
                         }.padding(horizontal = 8.dp),
                         colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent)
                     )

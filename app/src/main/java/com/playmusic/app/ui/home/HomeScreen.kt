@@ -7,6 +7,7 @@ import com.playmusic.app.karaoke.*
 import com.playmusic.app.models.*
 import com.playmusic.app.player.*
 import com.playmusic.app.ui.components.*
+import com.playmusic.app.ui.karaoke.*
 import com.playmusic.app.ui.library.*
 import com.playmusic.app.ui.player.*
 import com.playmusic.app.ui.settings.*
@@ -89,7 +90,7 @@ fun HomeScreen(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
                 onOpen = { vm.openLibrary(1, "smart:mix") }
             ) else EmptyState(Icons.Rounded.MusicNote, "Chưa có nhạc trên máy",
                 "Tải bài từ tab YouTube hoặc chép nhạc vào máy, thư viện sẽ tự cập nhật.") {
-                Button(onClick = { vm.mainTab = 2 }) { Text("Mở YouTube") }
+                Button(onClick = { vm.mainTab = TAB_YOUTUBE }) { Text("Mở YouTube") }
             }
         }
         // ---- Truy cập nhanh ----

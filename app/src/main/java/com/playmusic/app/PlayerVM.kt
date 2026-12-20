@@ -7,6 +7,7 @@ import com.playmusic.app.models.*
 import com.playmusic.app.player.*
 import com.playmusic.app.ui.components.*
 import com.playmusic.app.ui.home.*
+import com.playmusic.app.ui.karaoke.*
 import com.playmusic.app.ui.library.*
 import com.playmusic.app.ui.player.*
 import com.playmusic.app.ui.settings.*
@@ -37,6 +38,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
+
+// chỉ số các tab dưới cùng
+const val TAB_HOME = 0
+const val TAB_LIBRARY = 1
+const val TAB_KARAOKE = 2
+const val TAB_YOUTUBE = 3
+const val TAB_SETTINGS = 4
 
 class PlayerVM(app: Application) : AndroidViewModel(app) {
     private val ctx: Context get() = getApplication()
@@ -983,7 +991,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     var libTab by mutableIntStateOf(0)
     var libSub by mutableStateOf<String?>(null)
     var showSearch by mutableStateOf(false)
-    fun openLibrary(tab: Int, sub: String? = null) { libTab = tab; libSub = sub; mainTab = 1 }
+    fun openLibrary(tab: Int, sub: String? = null) { libTab = tab; libSub = sub; mainTab = TAB_LIBRARY }
 
     // ---- Karaoke ----
     /** 0 = bài gốc, 1 = giảm giọng nhanh, 2 = beat AI */
@@ -1045,15 +1053,23 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
 
     /** Khi chuyển bài trong lúc karaoke: dùng beat nếu bài mới đã có, không thì giảm giọng nhanh */
     private fun onKaraokeTransition() {
+        pendingKaraoke?.let { (id, mode) ->
+            if (current?.mediaId == id) { pendingKaraoke = null; setKaraoke(mode); return }
+        }
         if (!showKaraoke || karaokeMode != 2 || isBeatPlaying()) return
         val song = currentLocalSong()
         if (song != null && KaraokeEngine.beatFile(ctx, song.mediaId) != null) setKaraoke(2)
         else { setKaraoke(1); status = "Bài này chưa có beat AI, đang dùng giảm giọng nhanh" }
     }
 
-    fun createBeat() {
-        val song = currentLocalSong() ?: run { status = "Chỉ tạo beat được cho bài trên máy (bài YouTube cần tải về trước)"; return }
-        if (karaokeJob?.isActive == true) return
+    /** bài đang được tách giọng (để hiện tiến độ đúng chỗ) */
+    var karaokeSong by mutableStateOf<Song?>(null)
+        private set
+
+    fun createBeat(target: Song? = null) {
+        val song = target ?: currentLocalSong() ?: run { status = "Chỉ tạo beat được cho bài trên máy (bài YouTube cần tải về trước)"; return }
+        if (karaokeJob?.isActive == true) { status = "Đang tách giọng bài khác, đợi xong nhé"; return }
+        karaokeSong = song
         karaokeJob = viewModelScope.launch {
             karaokeStage = "Đang chuẩn bị"
             karaokeProgress = 0f
@@ -1072,8 +1088,39 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
                 status = "Tách giọng thất bại: ${e.message?.take(120)}"
             } finally {
                 karaokeStage = null
+                karaokeSong = null
             }
         }
+    }
+
+    /** Các bài đã có beat AI */
+    fun beatSongs(): List<Song> {
+        beatVersion
+        val keys = KaraokeEngine.beats(ctx).map { it.nameWithoutExtension }.toSet()
+        return library.filter { KaraokeEngine.key(it.mediaId) in keys }
+    }
+
+    private var pendingKaraoke: Pair<String, Int>? = null
+
+    /** Từ tab Karaoke: phát bài và mở màn hình hát (beat AI nếu có, không thì giảm giọng) */
+    fun startKaraoke(song: Song, list: List<Song>) {
+        val mode = if (hasBeat(song.mediaId)) 2 else 1
+        if (current?.mediaId == song.mediaId) {
+            setKaraoke(mode)
+            controller?.play()
+        } else {
+            pendingKaraoke = song.mediaId to mode
+            val l = list.ifEmpty { listOf(song) }
+            playList(l, l.indexOfFirst { it.mediaId == song.mediaId }.coerceAtLeast(0), source = "Karaoke")
+        }
+        showKaraoke = true
+    }
+
+    /** Mở màn hình hát cho bài đang phát (kể cả bài YouTube: dùng giảm giọng) */
+    fun karaokeCurrent() {
+        if (current == null) return
+        setKaraoke(if (hasBeat(current?.mediaId)) 2 else 1)
+        showKaraoke = true
     }
 
     fun cancelBeat() { karaokeJob?.cancel() }
