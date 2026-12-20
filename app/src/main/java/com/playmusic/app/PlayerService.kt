@@ -2,6 +2,7 @@ package com.playmusic.app
 
 import com.playmusic.app.data.local.*
 import com.playmusic.app.data.repository.*
+import com.playmusic.app.karaoke.*
 import com.playmusic.app.models.*
 import com.playmusic.app.player.*
 import com.playmusic.app.ui.components.*
@@ -35,7 +36,19 @@ class PlayerService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        val player = ExoPlayer.Builder(this)
+        // bộ xử lý "Giảm giọng nhanh" cho chế độ Karaoke
+        val renderers = object : androidx.media3.exoplayer.DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: android.content.Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean
+            ): androidx.media3.exoplayer.audio.AudioSink =
+                androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                    .setAudioProcessors(arrayOf(KaraokeProcessor()))
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .build()
+        }
+        val player = ExoPlayer.Builder(this, renderers)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)

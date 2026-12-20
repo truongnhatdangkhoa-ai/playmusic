@@ -2,6 +2,7 @@ package com.playmusic.app
 
 import com.playmusic.app.data.local.*
 import com.playmusic.app.data.repository.*
+import com.playmusic.app.karaoke.*
 import com.playmusic.app.models.*
 import com.playmusic.app.player.*
 import com.playmusic.app.ui.components.*
@@ -213,6 +214,7 @@ fun AppRoot(vm: PlayerVM) {
             }
         }
         if (vm.carMode) CarModeScreen(vm) { vm.carMode = false }
+        if (vm.showKaraoke) KaraokeScreen(vm) { vm.exitKaraoke() }
     }
 
     vm.update?.let { info ->

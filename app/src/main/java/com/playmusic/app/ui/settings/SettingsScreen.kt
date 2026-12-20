@@ -3,6 +3,7 @@ package com.playmusic.app.ui.settings
 import com.playmusic.app.*
 import com.playmusic.app.data.local.*
 import com.playmusic.app.data.repository.*
+import com.playmusic.app.karaoke.*
 import com.playmusic.app.models.*
 import com.playmusic.app.player.*
 import com.playmusic.app.ui.components.*
@@ -155,6 +156,15 @@ fun SettingsScreen(vm: PlayerVM) {
                     }
                     Switch(checked = !f.hidden, onCheckedChange = { vm.toggleFolderHidden(f.path) })
                 }
+            }
+            val (beatCount, beatSize) = vm.beatStats()
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Beat karaoke đã tạo", style = MaterialTheme.typography.bodyLarge)
+                    Text("$beatCount bài • ${formatSize(beatSize)}" + if (KaraokeEngine.modelReady(ctx)) " • mô hình AI đã tải" else "",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
+                if (beatCount > 0) TextButton(onClick = { vm.deleteAllBeats() }) { Text("Xóa beat") }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
                 OutlinedButton(onClick = { vm.refreshLibrary(); vm.status = "Đã quét lại thư viện" }) { Text("Quét lại thư viện") }

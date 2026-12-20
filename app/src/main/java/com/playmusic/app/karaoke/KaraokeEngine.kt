@@ -1,0 +1,295 @@
+package com.playmusic.app.karaoke
+
+import com.playmusic.app.*
+import com.playmusic.app.data.local.*
+import com.playmusic.app.data.repository.*
+import com.playmusic.app.models.*
+import com.playmusic.app.player.*
+import com.playmusic.app.ui.components.*
+import com.playmusic.app.ui.home.*
+import com.playmusic.app.ui.library.*
+import com.playmusic.app.ui.player.*
+import com.playmusic.app.ui.settings.*
+import com.playmusic.app.ui.theme.*
+import com.playmusic.app.ui.youtube.*
+import ai.onnxruntime.OnnxTensor
+import ai.onnxruntime.OrtEnvironment
+import ai.onnxruntime.OrtSession
+import android.content.Context
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMuxer
+import android.net.Uri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import java.security.MessageDigest
+import kotlin.coroutines.coroutineContext
+
+/**
+ * Tạo bản beat (không lời) cho một bài trên máy bằng mô hình Spleeter chạy ngay trên điện thoại:
+ * giải mã bài -> 44,1 kHz stereo -> tách giọng -> nén AAC (.m4a) và lưu lại để lần sau phát ngay.
+ */
+object KaraokeEngine {
+    private const val BASE = "https://github.com/truongnhatdangkhoa-ai/playmusic/releases/download/karaoke-model-v1/"
+    private val MODEL_FILES = mapOf(
+        "vocals.fp16.onnx" to "24cef84aedcd1fe87c0b743ef3370ad34dc1fabf6c9014d6128a75a538c7b668",
+        "accompaniment.fp16.onnx" to "d14cea55793cc531a5875f5f4da08207d1c5ab9292e8e0099a104eecb014fcc0",
+    )
+    const val MODEL_SIZE_MB = 39
+
+    private fun modelDir(ctx: Context) = File(ctx.filesDir, "karaoke-model").apply { mkdirs() }
+    private fun beatDir(ctx: Context) = File(ctx.filesDir, "karaoke").apply { mkdirs() }
+
+    fun modelReady(ctx: Context) = MODEL_FILES.keys.all { File(modelDir(ctx), it).length() > 1_000_000 }
+
+    fun deleteModel(ctx: Context) { modelDir(ctx).deleteRecursively() }
+
+    private fun key(mediaId: String) = mediaId.replace(Regex("[^A-Za-z0-9_]"), "_")
+
+    /** File beat đã tạo cho bài này (nếu có) */
+    fun beatFile(ctx: Context, mediaId: String): File? =
+        File(beatDir(ctx), key(mediaId) + ".m4a").takeIf { it.exists() && it.length() > 0 }
+
+    fun beats(ctx: Context): List<File> = beatDir(ctx).listFiles()?.filter { it.extension == "m4a" } ?: emptyList()
+    fun deleteBeat(ctx: Context, mediaId: String) { File(beatDir(ctx), key(mediaId) + ".m4a").delete() }
+    fun deleteAllBeats(ctx: Context) { beats(ctx).forEach { it.delete() } }
+
+    /** Tải mô hình (một lần), kiểm tra mã băm để chắc file nguyên vẹn. */
+    suspend fun ensureModel(ctx: Context, onProgress: (Float) -> Unit) = withContext(Dispatchers.IO) {
+        val dir = modelDir(ctx)
+        val missing = MODEL_FILES.filter { (name, _) -> File(dir, name).length() <= 1_000_000 }
+        var doneFiles = MODEL_FILES.size - missing.size
+        for ((name, sha) in missing) {
+            val tmp = File(dir, "$name.part")
+            val conn = URL(BASE + name).openConnection() as HttpURLConnection
+            try {
+                conn.instanceFollowRedirects = true
+                conn.connectTimeout = 15_000
+                conn.readTimeout = 30_000
+                if (conn.responseCode != 200) error("Không tải được mô hình (HTTP ${conn.responseCode})")
+                val total = conn.contentLengthLong.coerceAtLeast(1)
+                val md = MessageDigest.getInstance("SHA-256")
+                conn.inputStream.use { input ->
+                    tmp.outputStream().use { out ->
+                        val buf = ByteArray(64 * 1024)
+                        var got = 0L
+                        while (true) {
+                            coroutineContext.ensureActive()
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n); md.update(buf, 0, n); got += n
+                            onProgress((doneFiles + got.toFloat() / total) / MODEL_FILES.size)
+                        }
+                    }
+                }
+                val hex = md.digest().joinToString("") { "%02x".format(it) }
+                if (hex != sha) { tmp.delete(); error("File mô hình bị lỗi khi tải, thử lại") }
+                tmp.renameTo(File(dir, name))
+                doneFiles++
+            } finally {
+                conn.disconnect()
+            }
+        }
+        onProgress(1f)
+    }
+
+    /** Mảng short tự giãn */
+    private class ShortList(cap: Int) {
+        var a = ShortArray(cap); var size = 0
+        fun add(v: Short) { if (size == a.size) a = a.copyOf(a.size * 3 / 2 + 1024); a[size++] = v }
+        fun toArray(): ShortArray = a.copyOf(size)
+    }
+
+    /** Giải mã file nhạc thành hai kênh 16-bit ở 44,1 kHz. */
+    private suspend fun decode(ctx: Context, uri: Uri, onProgress: (Float) -> Unit): Pair<ShortArray, ShortArray> {
+        val ex = MediaExtractor()
+        ex.setDataSource(ctx, uri, null)
+        val track = (0 until ex.trackCount).firstOrNull {
+            ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
+        } ?: error("Không có luồng âm thanh")
+        ex.selectTrack(track)
+        val fmt = ex.getTrackFormat(track)
+        val durUs = if (fmt.containsKey(MediaFormat.KEY_DURATION)) fmt.getLong(MediaFormat.KEY_DURATION) else 0L
+        val codec = MediaCodec.createDecoderByType(fmt.getString(MediaFormat.KEY_MIME)!!)
+        codec.configure(fmt, null, null, 0)
+        codec.start()
+        var rate = fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+        var ch = fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+        val est = ((durUs / 1_000_000.0 + 1) * rate).toInt().coerceIn(44100, 60_000_000)
+        val l = ShortList(est); val r = ShortList(est)
+        val info = MediaCodec.BufferInfo()
+        var inDone = false; var outDone = false
+        try {
+            while (!outDone) {
+                coroutineContext.ensureActive()
+                if (!inDone) {
+                    val i = codec.dequeueInputBuffer(10_000)
+                    if (i >= 0) {
+                        val buf = codec.getInputBuffer(i)!!
+                        val n = ex.readSampleData(buf, 0)
+                        if (n < 0) {
+                            codec.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM); inDone = true
+                        } else {
+                            codec.queueInputBuffer(i, 0, n, ex.sampleTime, 0); ex.advance()
+                            if (durUs > 0) onProgress((ex.sampleTime.toFloat() / durUs).coerceIn(0f, 1f))
+                        }
+                    }
+                }
+                val o = codec.dequeueOutputBuffer(info, 10_000)
+                when {
+                    o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        val of = codec.outputFormat
+                        rate = of.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                        ch = of.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                    }
+                    o >= 0 -> {
+                        val sb = codec.getOutputBuffer(o)!!.order(ByteOrder.nativeOrder())
+                        sb.position(info.offset); sb.limit(info.offset + info.size)
+                        val shorts = sb.asShortBuffer()
+                        val frames = shorts.remaining() / ch
+                        for (f in 0 until frames) {
+                            val a = shorts.get(f * ch)
+                            l.add(a); r.add(if (ch >= 2) shorts.get(f * ch + 1) else a)
+                        }
+                        codec.releaseOutputBuffer(o, false)
+                        if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outDone = true
+                    }
+                }
+            }
+        } finally {
+            codec.stop(); codec.release(); ex.release()
+        }
+        var left = l.toArray(); var right = r.toArray()
+        if (rate != 44100) { left = resample(left, rate); right = resample(right, rate) }
+        return left to right
+    }
+
+    /** Đổi tần số lấy mẫu về 44,1 kHz (nội suy tuyến tính) */
+    private fun resample(x: ShortArray, from: Int): ShortArray {
+        val n = (x.size.toLong() * 44100 / from).toInt()
+        val out = ShortArray(n)
+        val step = from.toDouble() / 44100
+        for (i in 0 until n) {
+            val p = i * step; val j = p.toInt(); val f = p - j
+            val a = x[j.coerceAtMost(x.size - 1)]; val b = x[(j + 1).coerceAtMost(x.size - 1)]
+            out[i] = (a + (b - a) * f).toInt().toShort()
+        }
+        return out
+    }
+
+    /** Nén PCM stereo 44,1 kHz xen kẽ thành AAC trong file .m4a */
+    private suspend fun encode(pcm: ShortArray, out: File, onProgress: (Float) -> Unit) {
+        val fmt = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, 44100, 2).apply {
+            setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+            setInteger(MediaFormat.KEY_BIT_RATE, 192_000)
+            setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 64 * 1024)
+        }
+        val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+        codec.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        codec.start()
+        val muxer = MediaMuxer(out.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        var track = -1
+        val info = MediaCodec.BufferInfo()
+        var pos = 0 // vị trí trong pcm (đơn vị short)
+        var inDone = false; var outDone = false
+        try {
+            while (!outDone) {
+                coroutineContext.ensureActive()
+                if (!inDone) {
+                    val i = codec.dequeueInputBuffer(10_000)
+                    if (i >= 0) {
+                        val buf = codec.getInputBuffer(i)!!.order(ByteOrder.nativeOrder())
+                        buf.clear()
+                        val count = minOf(buf.capacity() / 2, pcm.size - pos) and 1.inv()
+                        val ptsUs = (pos / 2).toLong() * 1_000_000 / 44100
+                        if (count <= 0) {
+                            codec.queueInputBuffer(i, 0, 0, ptsUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM); inDone = true
+                        } else {
+                            buf.asShortBuffer().put(pcm, pos, count)
+                            pos += count
+                            codec.queueInputBuffer(i, 0, count * 2, ptsUs, 0)
+                            onProgress(pos.toFloat() / pcm.size)
+                        }
+                    }
+                }
+                val o = codec.dequeueOutputBuffer(info, 10_000)
+                when {
+                    o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> { track = muxer.addTrack(codec.outputFormat); muxer.start() }
+                    o >= 0 -> {
+                        val ob = codec.getOutputBuffer(o)!!
+                        if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) info.size = 0
+                        if (info.size > 0 && track >= 0) {
+                            ob.position(info.offset); ob.limit(info.offset + info.size)
+                            muxer.writeSampleData(track, ob, info)
+                        }
+                        codec.releaseOutputBuffer(o, false)
+                        if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outDone = true
+                    }
+                }
+            }
+            muxer.stop()
+        } finally {
+            codec.stop(); codec.release()
+            try { muxer.release() } catch (_: Exception) {}
+        }
+    }
+
+    /**
+     * Tạo beat cho bài. onStage(tên bước, tiến độ 0..1). Trả về file beat.
+     */
+    suspend fun createBeat(ctx: Context, mediaId: String, uri: Uri, onStage: (String, Float) -> Unit): File =
+        withContext(Dispatchers.Default) {
+            if (!modelReady(ctx)) {
+                onStage("Đang tải mô hình AI (~$MODEL_SIZE_MB MB, chỉ lần đầu)", 0f)
+                ensureModel(ctx) { onStage("Đang tải mô hình AI (~$MODEL_SIZE_MB MB, chỉ lần đầu)", it) }
+            }
+            onStage("Đang đọc bài nhạc", 0f)
+            val (left, right) = decode(ctx, uri) { onStage("Đang đọc bài nhạc", it) }
+            if (left.size < 44100) error("Bài quá ngắn")
+            onStage("Đang tách giọng hát", 0f)
+            val env = OrtEnvironment.getEnvironment()
+            val opts = OrtSession.SessionOptions().apply {
+                setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(2, 4))
+            }
+            val dir = modelDir(ctx)
+            val vs = env.createSession(File(dir, "vocals.fp16.onnx").absolutePath, opts)
+            val asess = env.createSession(File(dir, "accompaniment.fp16.onnx").absolutePath, opts)
+            val job = coroutineContext[kotlinx.coroutines.Job]
+            val beat: ShortArray
+            try {
+                val model = SpleeterCore.Model { voc, x ->
+                    val s = if (voc) vs else asess
+                    OnnxTensor.createTensor(env, FloatBuffer.wrap(x), longArrayOf(2, 1, 512, 1024)).use { t ->
+                        s.run(mapOf(s.inputNames.first() to t)).use { r ->
+                            val fb = (r.get(0) as OnnxTensor).floatBuffer
+                            FloatArray(fb.remaining()).also { fb.get(it) }
+                        }
+                    }
+                }
+                beat = SpleeterCore().accompaniment(left, right, model,
+                    { d, t -> onStage("Đang tách giọng hát", d.toFloat() / t) },
+                    { job?.isActive == false })
+            } finally {
+                vs.close(); asess.close(); opts.close()
+            }
+            onStage("Đang lưu bản beat", 0f)
+            val tmp = File(beatDir(ctx), key(mediaId) + ".tmp.m4a")
+            try {
+                encode(beat, tmp) { onStage("Đang lưu bản beat", it) }
+                val dst = File(beatDir(ctx), key(mediaId) + ".m4a")
+                if (!tmp.renameTo(dst)) error("Không lưu được file beat")
+                dst
+            } finally {
+                tmp.delete()
+            }
+        }
+}

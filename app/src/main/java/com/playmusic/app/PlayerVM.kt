@@ -2,6 +2,7 @@ package com.playmusic.app
 
 import com.playmusic.app.data.local.*
 import com.playmusic.app.data.repository.*
+import com.playmusic.app.karaoke.*
 import com.playmusic.app.models.*
 import com.playmusic.app.player.*
 import com.playmusic.app.ui.components.*
@@ -559,7 +560,10 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
                         finishTrack()
                         if (!playNextInYtQueue()) autoplayNext()
                     }
-                    if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) player.currentMediaItem?.mediaId?.let { pushRecent(it) }
+                    if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
+                        player.currentMediaItem?.mediaId?.let { pushRecent(it) }
+                        onKaraokeTransition()
+                    }
                     if (events.containsAny(
                             Player.EVENT_MEDIA_ITEM_TRANSITION,
                             Player.EVENT_IS_PLAYING_CHANGED,
@@ -980,6 +984,112 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     var libSub by mutableStateOf<String?>(null)
     var showSearch by mutableStateOf(false)
     fun openLibrary(tab: Int, sub: String? = null) { libTab = tab; libSub = sub; mainTab = 1 }
+
+    // ---- Karaoke ----
+    /** 0 = bài gốc, 1 = giảm giọng nhanh, 2 = beat AI */
+    var karaokeMode by mutableIntStateOf(0)
+        private set
+    var showKaraoke by mutableStateOf(false)
+    var karaokeStage by mutableStateOf<String?>(null)
+        private set
+    var karaokeProgress by mutableStateOf(0f)
+        private set
+    /** tăng khi có beat mới / xóa beat, để giao diện cập nhật */
+    var beatVersion by mutableIntStateOf(0)
+        private set
+    private var karaokeJob: kotlinx.coroutines.Job? = null
+
+    fun hasBeat(mediaId: String?): Boolean { beatVersion; return mediaId != null && KaraokeEngine.beatFile(ctx, mediaId) != null }
+
+    /** Thay bài đang phát bằng bản khác (beat/gốc) nhưng giữ vị trí và trạng thái phát */
+    private fun swapCurrent(item: MediaItem) {
+        val c = controller ?: return
+        val idx = c.currentMediaItemIndex
+        val pos = c.currentPosition
+        val play = c.playWhenReady
+        c.replaceMediaItem(idx, item)
+        c.seekTo(idx, pos)
+        c.playWhenReady = play
+    }
+
+    private fun isBeatPlaying(): Boolean = current?.localConfiguration?.uri?.path?.contains("/karaoke/") == true
+
+    private fun restoreOriginal() {
+        if (!isBeatPlaying()) return
+        val song = currentLocalSong() ?: return
+        swapCurrent(song.toMediaItem())
+    }
+
+    fun setKaraoke(mode: Int) {
+        val song = currentLocalSong()
+        when (mode) {
+            0 -> { KaraokeProcessor.enabled = false; restoreOriginal() }
+            1 -> { restoreOriginal(); KaraokeProcessor.enabled = true }
+            2 -> {
+                val f = song?.let { KaraokeEngine.beatFile(ctx, it.mediaId) }
+                if (song == null || f == null) { status = "Chưa có beat AI cho bài này"; return }
+                KaraokeProcessor.enabled = false
+                if (!isBeatPlaying()) swapCurrent(
+                    song.toMediaItem().buildUpon().setUri(android.net.Uri.fromFile(f)).build()
+                )
+            }
+        }
+        karaokeMode = mode
+    }
+
+    /** Thoát karaoke: trở lại bài gốc */
+    fun exitKaraoke() {
+        setKaraoke(0)
+        showKaraoke = false
+    }
+
+    /** Khi chuyển bài trong lúc karaoke: dùng beat nếu bài mới đã có, không thì giảm giọng nhanh */
+    private fun onKaraokeTransition() {
+        if (!showKaraoke || karaokeMode != 2 || isBeatPlaying()) return
+        val song = currentLocalSong()
+        if (song != null && KaraokeEngine.beatFile(ctx, song.mediaId) != null) setKaraoke(2)
+        else { setKaraoke(1); status = "Bài này chưa có beat AI, đang dùng giảm giọng nhanh" }
+    }
+
+    fun createBeat() {
+        val song = currentLocalSong() ?: run { status = "Chỉ tạo beat được cho bài trên máy (bài YouTube cần tải về trước)"; return }
+        if (karaokeJob?.isActive == true) return
+        karaokeJob = viewModelScope.launch {
+            karaokeStage = "Đang chuẩn bị"
+            karaokeProgress = 0f
+            try {
+                KaraokeEngine.createBeat(ctx, song.mediaId, song.uri) { stage, p ->
+                    karaokeStage = stage; karaokeProgress = p
+                }
+                beatVersion++
+                status = "Đã tạo beat: ${song.title}"
+                if (current?.mediaId == song.mediaId && showKaraoke) setKaraoke(2)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                status = "Đã hủy tách giọng"
+            } catch (e: OutOfMemoryError) {
+                status = "Bài quá dài, máy không đủ bộ nhớ để tách giọng"
+            } catch (e: Exception) {
+                status = "Tách giọng thất bại: ${e.message?.take(120)}"
+            } finally {
+                karaokeStage = null
+            }
+        }
+    }
+
+    fun cancelBeat() { karaokeJob?.cancel() }
+
+    fun deleteBeatOf(mediaId: String) {
+        if (current?.mediaId == mediaId && isBeatPlaying()) setKaraoke(0)
+        KaraokeEngine.deleteBeat(ctx, mediaId); beatVersion++
+    }
+
+    fun deleteAllBeats() {
+        if (isBeatPlaying()) setKaraoke(0)
+        KaraokeEngine.deleteAllBeats(ctx); beatVersion++
+        status = "Đã xóa toàn bộ beat karaoke"
+    }
+
+    fun beatStats(): Pair<Int, Long> { beatVersion; val b = KaraokeEngine.beats(ctx); return b.size to b.sumOf { it.length() } }
 
     // ---- Car Mode ----
     var carMode by mutableStateOf(false)

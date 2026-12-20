@@ -1,0 +1,207 @@
+package com.playmusic.app.ui.player
+
+import com.playmusic.app.*
+import com.playmusic.app.data.local.*
+import com.playmusic.app.data.repository.*
+import com.playmusic.app.karaoke.*
+import com.playmusic.app.models.*
+import com.playmusic.app.player.*
+import com.playmusic.app.ui.components.*
+import com.playmusic.app.ui.home.*
+import com.playmusic.app.ui.library.*
+import com.playmusic.app.ui.settings.*
+import com.playmusic.app.ui.theme.*
+import com.playmusic.app.ui.youtube.*
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+
+/** Màn hình Karaoke: chọn chế độ âm thanh, tạo beat AI, lời chạy theo nhạc chữ lớn. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun KaraokeScreen(vm: PlayerVM, onClose: () -> Unit) {
+    BackHandler(onBack = onClose)
+    val view = LocalView.current
+    DisposableEffect(Unit) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false } }
+    val cs = MaterialTheme.colorScheme
+    val item = vm.current
+    val song = vm.currentLocalSong()
+    val isYt = item?.mediaId?.startsWith("yt:") == true
+    val hasBeat = vm.hasBeat(song?.mediaId)
+    LaunchedEffect(item?.mediaId) { vm.loadLyrics() }
+    var pos by remember { mutableLongStateOf(vm.livePosition()) }
+    LaunchedEffect(Unit) { while (true) { pos = vm.livePosition(); delay(80) } }
+
+    Box(Modifier.fillMaxSize().background(Color(0xFF0C0A14))) {
+        ArtBackdrop(vm)
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 18.dp)) {
+            // ---- đầu trang ----
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onClose) { Icon(Icons.Rounded.KeyboardArrowDown, "Đóng", Modifier.size(32.dp), tint = Color.White) }
+                Column(Modifier.weight(1f)) {
+                    Text("KARAOKE", color = PmPrimary, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Text(item?.mediaMetadata?.title?.toString() ?: "Chưa phát bài nào", color = Color.White,
+                        style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(item?.mediaMetadata?.artist?.toString() ?: "", color = Color.White.copy(alpha = 0.7f),
+                        style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                }
+            }
+            // ---- chọn chế độ âm thanh ----
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                val opts = listOf("Bài gốc", "Giảm giọng", "Beat AI")
+                opts.forEachIndexed { i, label ->
+                    SegmentedButton(
+                        selected = vm.karaokeMode == i,
+                        onClick = { vm.setKaraoke(i) },
+                        enabled = i != 2 || hasBeat,
+                        shape = SegmentedButtonDefaults.itemShape(i, opts.size),
+                        colors = SegmentedButtonDefaults.colors(
+                            activeContainerColor = PmPrimary, activeContentColor = Color.White,
+                            inactiveContainerColor = Color.White.copy(alpha = 0.06f), inactiveContentColor = Color.White,
+                            disabledInactiveContainerColor = Color.White.copy(alpha = 0.03f),
+                            disabledInactiveContentColor = Color.White.copy(alpha = 0.35f)
+                        )
+                    ) { Text(label, maxLines = 1) }
+                }
+            }
+            // ---- tạo beat AI ----
+            val stage = vm.karaokeStage
+            when {
+                stage != null -> Column(Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(14.dp))
+                    .background(Color.White.copy(alpha = 0.08f)).padding(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("$stage… ${(vm.karaokeProgress * 100).toInt()}%", color = Color.White, style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f))
+                        TextButton(onClick = { vm.cancelBeat() }) { Text("Hủy", color = PmPrimary) }
+                    }
+                    LinearProgressIndicator(progress = { vm.karaokeProgress }, modifier = Modifier.fillMaxWidth(),
+                        color = PmPrimary, trackColor = Color.White.copy(alpha = 0.15f), drawStopIndicator = {})
+                    Text("Giữ app mở trong lúc tách. Máy có thể ấm lên.", color = Color.White.copy(alpha = 0.6f),
+                        style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 6.dp))
+                }
+                song != null && !hasBeat -> Row(
+                    Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.08f))
+                        .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.AutoAwesome, null, tint = PmPrimary)
+                    Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                        Text("Tách giọng bằng AI", color = Color.White, style = MaterialTheme.typography.titleSmall)
+                        Text(if (KaraokeEngine.modelReady(LocalView.current.context)) "Mất khoảng 1–3 phút, beat được lưu để lần sau hát ngay"
+                            else "Lần đầu cần tải mô hình ~${KaraokeEngine.MODEL_SIZE_MB} MB, sau đó tách khoảng 1–3 phút",
+                            color = Color.White.copy(alpha = 0.65f), style = MaterialTheme.typography.bodySmall)
+                    }
+                    Button(onClick = { vm.createBeat() }, colors = ButtonDefaults.buttonColors(containerColor = PmPrimary)) { Text("Tạo beat") }
+                }
+                isYt -> Text("Bài YouTube: dùng \"Giảm giọng\". Muốn có Beat AI, hãy tải bài về máy trước.",
+                    color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 10.dp))
+            }
+            // ---- lời bài hát ----
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                val r = vm.lyrics
+                when {
+                    vm.lyricsLoading -> CircularProgressIndicator(color = PmPrimary)
+                    r is LyricsResult.Synced -> KaraokeLines(r.lines, pos)
+                    r is LyricsResult.Plain -> Text("Bài này chỉ có lời không đồng bộ, lời sẽ không chạy theo nhạc.\n\n" + r.text.take(600),
+                        color = Color.White.copy(alpha = 0.8f), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
+                    else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Rounded.MicExternalOn, null, tint = PmPrimary, modifier = Modifier.size(56.dp))
+                        Text(vm.lyricsError ?: "Chưa tìm thấy lời cho bài này", color = Color.White, modifier = Modifier.padding(top = 10.dp))
+                        TextButton(onClick = { vm.loadLyrics(force = true) }) { Text("Tìm lại", color = PmPrimary) }
+                    }
+                }
+            }
+            // ---- điều khiển ----
+            val dur = vm.durationMs.coerceAtLeast(1L)
+            var drag by remember { mutableStateOf<Float?>(null) }
+            Slider(
+                value = drag ?: (pos.toFloat() / dur).coerceIn(0f, 1f),
+                onValueChange = { drag = it },
+                onValueChangeFinished = { drag?.let { vm.seekTo((it * dur).toLong()) }; drag = null },
+                colors = SliderDefaults.colors(thumbColor = PmPrimary, activeTrackColor = PmPrimary, inactiveTrackColor = Color.White.copy(alpha = 0.2f))
+            )
+            Row(Modifier.fillMaxWidth()) {
+                Text(formatTime(pos), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.weight(1f))
+                Text(formatTime(vm.durationMs), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall)
+            }
+            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { vm.seekTo((pos - 10_000).coerceAtLeast(0)) }, modifier = Modifier.size(56.dp)) {
+                    Icon(Icons.Rounded.Replay10, "Lùi 10 giây", Modifier.size(32.dp), tint = Color.White)
+                }
+                IconButton(onClick = { vm.previous() }, modifier = Modifier.size(56.dp)) {
+                    Icon(Icons.Rounded.SkipPrevious, "Bài trước", Modifier.size(38.dp), tint = Color.White)
+                }
+                Box(Modifier.size(76.dp).clip(CircleShape).background(AccentBrush).clickable { vm.togglePlay() }, contentAlignment = Alignment.Center) {
+                    Icon(if (vm.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Phát/Tạm dừng", Modifier.size(44.dp), tint = Color.White)
+                }
+                IconButton(onClick = { vm.next() }, modifier = Modifier.size(56.dp)) {
+                    Icon(Icons.Rounded.SkipNext, "Bài kế", Modifier.size(38.dp), tint = Color.White)
+                }
+                IconButton(onClick = { vm.seekTo(pos + 10_000) }, modifier = Modifier.size(56.dp)) {
+                    Icon(Icons.Rounded.Forward10, "Tới 10 giây", Modifier.size(32.dp), tint = Color.White)
+                }
+            }
+        }
+    }
+}
+
+/** Lời kiểu karaoke: dòng trước mờ, dòng đang hát lớn và tô màu dần, hai dòng sau chờ sẵn. */
+@Composable
+private fun KaraokeLines(lines: List<LrcLine>, pos: Long) {
+    val idx = lines.indexOfLast { it.timeMs <= pos + 150 }
+    val cur = lines.getOrNull(idx)
+    val next = lines.getOrNull(idx + 1)
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        // dòng trước
+        Text(lines.getOrNull(idx - 1)?.text ?: "", color = Color.White.copy(alpha = 0.35f), fontSize = 18.sp,
+            textAlign = TextAlign.Center, maxLines = 2)
+        Spacer(Modifier.height(18.dp))
+        if (idx < 0) {
+            // chưa tới lời đầu: đếm ngược
+            val wait = ((lines.firstOrNull()?.timeMs ?: 0L) - pos).coerceAtLeast(0) / 1000
+            Text(if (wait > 0) "Chuẩn bị… $wait" else "♪", color = PmPrimary, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+        } else {
+            val end = next?.timeMs ?: (cur!!.timeMs + 5000)
+            val span = (end - cur!!.timeMs).coerceAtLeast(500)
+            // tô màu dần trong khoảng 90% thời gian của dòng
+            val p = ((pos - cur.timeMs).toFloat() / (span * 0.9f)).coerceIn(0f, 1f)
+            val gap = next != null && next.timeMs - pos > 6000 && cur.text.isBlank()
+            Text(
+                if (cur.text.isBlank()) (if (gap) "♪  nhạc dạo  ♪" else "♪") else cur.text,
+                style = TextStyle(
+                    brush = Brush.horizontalGradient(
+                        0f to PmPrimary, p to PmPrimary, (p + 0.001f).coerceAtMost(1f) to Color.White, 1f to Color.White
+                    ),
+                    fontSize = 32.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        Spacer(Modifier.height(22.dp))
+        Text(next?.text ?: "", color = Color.White.copy(alpha = 0.75f), fontSize = 22.sp, textAlign = TextAlign.Center, maxLines = 2)
+        Spacer(Modifier.height(10.dp))
+        Text(lines.getOrNull(idx + 2)?.text ?: "", color = Color.White.copy(alpha = 0.45f), fontSize = 18.sp, textAlign = TextAlign.Center, maxLines = 2)
+    }
+}

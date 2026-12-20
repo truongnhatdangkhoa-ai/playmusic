@@ -37,6 +37,20 @@ jobs:
           name: PlayMusic-apk
           path: PlayMusic.apk
 
+      - name: Đảm bảo có bản mô hình Karaoke (chỉ tạo một lần)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! gh release view karaoke-model-v1 >/dev/null 2>&1; then
+            curl -sSL -o model.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/source-separation-models/sherpa-onnx-spleeter-2stems-fp16.tar.bz2
+            tar xjf model.tar.bz2
+            gh release create karaoke-model-v1 sherpa-onnx-spleeter-2stems-fp16/vocals.fp16.onnx sherpa-onnx-spleeter-2stems-fp16/accompaniment.fp16.onnx \
+              --title "Mô hình Karaoke (Spleeter 2 phần, fp16)" \
+              --notes "Mô hình tách giọng Spleeter (bản fp16 từ sherpa-onnx / k2-fsa). App tải về ở lần đầu dùng Beat AI. Không phải bản cài app." \
+              --latest=false
+          fi
+
       - name: Publish release (app tự cập nhật từ đây)
         if: github.ref == 'refs/heads/main'
         env:

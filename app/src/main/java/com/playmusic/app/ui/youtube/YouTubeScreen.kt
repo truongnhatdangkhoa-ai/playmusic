@@ -3,6 +3,7 @@ package com.playmusic.app.ui.youtube
 import com.playmusic.app.*
 import com.playmusic.app.data.local.*
 import com.playmusic.app.data.repository.*
+import com.playmusic.app.karaoke.*
 import com.playmusic.app.models.*
 import com.playmusic.app.player.*
 import com.playmusic.app.ui.components.*
