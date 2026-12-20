@@ -521,7 +521,6 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         playlists = loadPlaylists()
         updateTasteSummary()
         NewPipeSource.preferLowData = prefs.getBoolean("audio_low", false)
-        refreshBeats()
         val token = SessionToken(app, ComponentName(app, PlayerService::class.java))
         val future = MediaController.Builder(app, token).buildAsync()
         future.addListener({
@@ -1005,6 +1004,8 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         private set
     /** danh sách beat đã tạo (cả bài trên máy và YouTube) */
     var beatList by mutableStateOf<List<KaraokeEngine.BeatInfo>>(emptyList())
+    // Phải nằm SAU khai báo beatList: Kotlin khởi tạo theo thứ tự trong file
+    init { refreshBeats() }
         private set
     /** mediaId đang phát bằng beat (không dựa vào đường dẫn file vì trình điều khiển không trả về) */
     private var beatActiveFor: String? = null
