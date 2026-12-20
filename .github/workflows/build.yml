@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [main, karaoke-fix]
+    branches: [main]
     paths-ignore:
       - '**.md'
       - 'docs/**'
