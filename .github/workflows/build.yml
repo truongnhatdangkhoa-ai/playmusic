@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [main, styles]
+    branches: [main]
     paths-ignore:
       - '**.md'
       - 'docs/**'
