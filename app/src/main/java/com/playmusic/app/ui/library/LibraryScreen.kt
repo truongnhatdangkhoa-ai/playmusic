@@ -242,7 +242,7 @@ private fun SongsTab(vm: PlayerVM, songs: List<Song>, title: String, tab: Int) {
 private fun SmartRow(icon: ImageVector, title: String, sub: String, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)).background(AccentBrush), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = Color.White, modifier = Modifier.size(28.dp))
+            Icon(icon, null, tint = PmOnAccent, modifier = Modifier.size(28.dp))
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {

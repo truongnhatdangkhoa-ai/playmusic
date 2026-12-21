@@ -163,7 +163,7 @@ fun KaraokeTab(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
                         Box(Modifier.size(52.dp).clip(RoundedCornerShape(12.dp)).background(AccentBrush), contentAlignment = Alignment.Center) {
                             if (b.ytId != null) AsyncImage("https://i.ytimg.com/vi/${b.ytId}/mqdefault.jpg", null,
                                 contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                            else Icon(Icons.Rounded.Mic, null, tint = Color.White)
+                            else Icon(Icons.Rounded.Mic, null, tint = PmOnAccent)
                         }
                         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                             Text(b.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)

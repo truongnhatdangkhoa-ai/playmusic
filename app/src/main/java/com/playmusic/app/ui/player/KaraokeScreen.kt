@@ -113,7 +113,7 @@ fun KaraokeScreen(vm: PlayerVM, onClose: () -> Unit) {
                         enabled = i != 2 || hasBeat,
                         shape = SegmentedButtonDefaults.itemShape(i, opts.size),
                         colors = SegmentedButtonDefaults.colors(
-                            activeContainerColor = PmPrimary, activeContentColor = Color.White,
+                            activeContainerColor = PmPrimary, activeContentColor = PmOnAccent,
                             inactiveContainerColor = Color.White.copy(alpha = 0.06f), inactiveContentColor = Color.White,
                             disabledInactiveContainerColor = Color.White.copy(alpha = 0.03f),
                             disabledInactiveContentColor = Color.White.copy(alpha = 0.35f)
@@ -201,7 +201,7 @@ fun KaraokeScreen(vm: PlayerVM, onClose: () -> Unit) {
                     Icon(Icons.Rounded.SkipPrevious, "Bài trước", Modifier.size(38.dp), tint = Color.White)
                 }
                 Box(Modifier.size(76.dp).clip(CircleShape).background(AccentBrush).clickable { vm.togglePlay() }, contentAlignment = Alignment.Center) {
-                    Icon(if (vm.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Phát/Tạm dừng", Modifier.size(44.dp), tint = Color.White)
+                    Icon(if (vm.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Phát/Tạm dừng", Modifier.size(44.dp), tint = PmOnAccent)
                 }
                 IconButton(onClick = { vm.next() }, modifier = Modifier.size(56.dp)) {
                     Icon(Icons.Rounded.SkipNext, "Bài kế", Modifier.size(38.dp), tint = Color.White)

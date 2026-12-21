@@ -28,86 +28,148 @@ import androidx.compose.material3.Shapes
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 
-// ===== Bảng màu PlayMusic: tím hiện đại, tối giản =====
-val PmPrimary = Color(0xFFB66CFF)      // tím chính
-val PmSecondary = Color(0xFF8C65FF)    // tím xanh phụ
-val PmHeart = Color(0xFFFF6FAE)        // hồng cho nút yêu thích
-val PmDarkBg = Color(0xFF101014)
-val PmDarkSurface = Color(0xFF1C1C25)
-val PmDarkCard = Color(0xFF252532)
-val PmTextSub = Color(0xFFA5A5B2)
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.text.font.FontFamily
 
-// Tên cũ giữ lại để các màn hình cũ vẫn chạy; tất cả quy về bảng màu tím
-val Orange = PmPrimary
-val Pink = PmHeart
-val Purple = PmSecondary
-val Cyan = PmPrimary
-val Bg = PmDarkBg
-val Panel = PmDarkSurface
-val PanelHi = PmDarkCard
+/** Một phong cách giao diện: bảng màu tối, góc bo, kiểu chữ. Bản sáng được suy ra từ bản tối. */
+data class AppStyle(
+    val id: String, val name: String, val desc: String,
+    val primary: Color, val secondary: Color, val heart: Color,
+    val bg: Color, val surface: Color, val card: Color, val textSub: Color,
+    val corner: Int = 16, val font: FontFamily = FontFamily.Default,
+    val onPrimary: Color = Color.White,
+)
 
-/** Gradient nhấn: chỉ hai sắc tím, không neon */
-val AccentBrush = Brush.linearGradient(listOf(PmSecondary, PmPrimary))
-val WarmBrush = Brush.linearGradient(listOf(PmSecondary, PmPrimary))
+val AppStyles = listOf(
+    AppStyle("tim", "Tím hiện đại", "Mặc định, tím dịu, bo tròn vừa",
+        Color(0xFFB66CFF), Color(0xFF8C65FF), Color(0xFFFF6FAE),
+        Color(0xFF101014), Color(0xFF1C1C25), Color(0xFF252532), Color(0xFFA5A5B2)),
+    AppStyle("neon", "Neon đêm", "Xanh điện và hồng neon, góc vuông sắc",
+        Color(0xFF00E5FF), Color(0xFFFF2BD6), Color(0xFFFF2BD6),
+        Color(0xFF07070D), Color(0xFF12121C), Color(0xFF1A1A28), Color(0xFF9A9AB8), corner = 6, onPrimary = Color(0xFF001014)),
+    AppStyle("retro", "Đĩa than cổ điển", "Nâu ấm, vàng hổ phách, chữ có chân",
+        Color(0xFFF2A541), Color(0xFFD9653B), Color(0xFFE8604C),
+        Color(0xFF17110D), Color(0xFF231A14), Color(0xFF2E231B), Color(0xFFBFA996), corner = 12, font = FontFamily.Serif, onPrimary = Color(0xFF2A1700)),
+    AppStyle("ocean", "Đại dương", "Xanh biển sâu, ngọc lam, bo tròn mềm",
+        Color(0xFF2EC4B6), Color(0xFF3A86FF), Color(0xFFFF6B8B),
+        Color(0xFF08131F), Color(0xFF0F1E2E), Color(0xFF16283B), Color(0xFF8FA6BD), corner = 24, onPrimary = Color(0xFF00201C)),
+    AppStyle("sunset", "Hoàng hôn", "Cam san hô và hồng, ấm áp",
+        Color(0xFFFF7A59), Color(0xFFFF3D7F), Color(0xFFFF3D7F),
+        Color(0xFF170D14), Color(0xFF24141F), Color(0xFF301B29), Color(0xFFC2A0B2), corner = 20),
+    AppStyle("forest", "Rừng thông", "Xanh lá dịu mắt, tự nhiên",
+        Color(0xFF4CD07D), Color(0xFFA3D65C), Color(0xFFFF8A65),
+        Color(0xFF0C130F), Color(0xFF142019), Color(0xFF1B2A21), Color(0xFF9DB3A5), corner = 14, onPrimary = Color(0xFF00210E)),
+    AppStyle("mono", "Đen trắng tối giản", "Chỉ đen, trắng, xám; chữ máy đánh",
+        Color(0xFFFFFFFF), Color(0xFF9E9E9E), Color(0xFFFFFFFF),
+        Color(0xFF000000), Color(0xFF0E0E0E), Color(0xFF1A1A1A), Color(0xFF9A9A9A), corner = 4, font = FontFamily.Monospace, onPrimary = Color.Black),
+    AppStyle("sakura", "Hoa anh đào", "Hồng phấn và tím nhạt, bo tròn lớn",
+        Color(0xFFFF8FB1), Color(0xFFC38FFF), Color(0xFFFF5C8A),
+        Color(0xFF1A1418), Color(0xFF261D23), Color(0xFF33272F), Color(0xFFC4AEBB), corner = 28, onPrimary = Color(0xFF3A0016)),
+)
 
-private val DarkColors = darkColorScheme(
-    primary = PmPrimary,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFF3A2A55),
-    onPrimaryContainer = Color(0xFFEBDDFF),
-    secondary = PmSecondary,
+/** Phong cách đang dùng (đổi ở Cài đặt, áp dụng ngay cho toàn app) */
+object AppTheme {
+    var style by mutableStateOf(AppStyles[0])
+}
+
+// ===== Màu dùng trong các màn hình: đọc theo phong cách đang chọn =====
+val PmPrimary: Color get() = AppTheme.style.primary
+val PmSecondary: Color get() = AppTheme.style.secondary
+val PmHeart: Color get() = AppTheme.style.heart
+val PmDarkBg: Color get() = AppTheme.style.bg
+val PmDarkSurface: Color get() = AppTheme.style.surface
+val PmDarkCard: Color get() = AppTheme.style.card
+val PmTextSub: Color get() = AppTheme.style.textSub
+/** Màu chữ/biểu tượng đặt trên nền màu nhấn */
+val PmOnAccent: Color get() = AppTheme.style.onPrimary
+
+// Tên cũ giữ lại để các màn hình cũ vẫn chạy
+val Orange: Color get() = PmPrimary
+val Pink: Color get() = PmHeart
+val Purple: Color get() = PmSecondary
+val Cyan: Color get() = PmPrimary
+val Bg: Color get() = PmDarkBg
+val Panel: Color get() = PmDarkSurface
+val PanelHi: Color get() = PmDarkCard
+
+/** Gradient nhấn theo hai màu của phong cách */
+val AccentBrush: Brush get() = Brush.linearGradient(listOf(PmSecondary, PmPrimary))
+val WarmBrush: Brush get() = AccentBrush
+
+private fun darkColors(st: AppStyle) = darkColorScheme(
+    primary = st.primary,
+    onPrimary = st.onPrimary,
+    primaryContainer = lerp(st.bg, st.primary, 0.28f),
+    onPrimaryContainer = lerp(Color.White, st.primary, 0.15f),
+    secondary = st.secondary,
     onSecondary = Color.White,
-    tertiary = PmHeart,
-    background = PmDarkBg,
+    tertiary = st.heart,
+    background = st.bg,
     onBackground = Color.White,
-    surface = PmDarkSurface,
+    surface = st.surface,
     onSurface = Color.White,
-    surfaceVariant = PmDarkCard,
-    onSurfaceVariant = PmTextSub,
-    surfaceContainer = PmDarkSurface,
-    surfaceContainerHigh = PmDarkCard,
-    surfaceContainerHighest = Color(0xFF2E2E3D),
-    outline = Color(0xFF3A3A4A),
-    outlineVariant = Color(0xFF2A2A36),
+    surfaceVariant = st.card,
+    onSurfaceVariant = st.textSub,
+    surfaceContainer = st.surface,
+    surfaceContainerHigh = st.card,
+    surfaceContainerHighest = lerp(st.card, Color.White, 0.06f),
+    outline = lerp(st.card, Color.White, 0.14f),
+    outlineVariant = lerp(st.card, Color.White, 0.05f),
     error = Color(0xFFFF6B7A),
 )
 
-private val LightColors = lightColorScheme(
-    primary = Color(0xFF8A3FE0),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFEBDDFF),
-    onPrimaryContainer = Color(0xFF2E0F5C),
-    secondary = Color(0xFF6A4DE0),
-    onSecondary = Color.White,
-    tertiary = Color(0xFFE0457E),
-    background = Color(0xFFF6F4FB),
-    onBackground = Color(0xFF17151F),
-    surface = Color.White,
-    onSurface = Color(0xFF17151F),
-    surfaceVariant = Color(0xFFEEEAF7),
-    onSurfaceVariant = Color(0xFF6B6880),
-    surfaceContainer = Color.White,
-    surfaceContainerHigh = Color(0xFFEEEAF7),
-    surfaceContainerHighest = Color(0xFFE4DEF2),
-    outline = Color(0xFFCFC8E2),
-    outlineVariant = Color(0xFFE2DCEF),
-    error = Color(0xFFD32F2F),
-)
-
-private val PmTypography = Typography().let { t ->
-    t.copy(
-        headlineMedium = t.headlineMedium.copy(fontWeight = FontWeight.Bold, fontSize = 28.sp),
-        headlineSmall = t.headlineSmall.copy(fontWeight = FontWeight.Bold),
-        titleLarge = t.titleLarge.copy(fontWeight = FontWeight.Bold),
-        titleMedium = t.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-        labelLarge = t.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+private fun lightColors(st: AppStyle): androidx.compose.material3.ColorScheme {
+    val mono = st.id == "mono"
+    val p = if (mono) Color(0xFF111111) else lerp(st.primary, Color.Black, 0.28f)
+    val sec = if (mono) Color(0xFF555555) else lerp(st.secondary, Color.Black, 0.25f)
+    val ink = Color(0xFF17151F)
+    return lightColorScheme(
+        primary = p,
+        onPrimary = Color.White,
+        primaryContainer = lerp(Color.White, st.primary, 0.2f),
+        onPrimaryContainer = lerp(ink, p, 0.4f),
+        secondary = sec,
+        onSecondary = Color.White,
+        tertiary = lerp(st.heart, Color.Black, 0.15f),
+        background = lerp(Color.White, st.primary, 0.04f),
+        onBackground = ink,
+        surface = Color.White,
+        onSurface = ink,
+        surfaceVariant = lerp(Color.White, st.primary, 0.09f),
+        onSurfaceVariant = lerp(Color(0xFF5E5C6E), p, 0.2f),
+        surfaceContainer = Color.White,
+        surfaceContainerHigh = lerp(Color.White, st.primary, 0.09f),
+        surfaceContainerHighest = lerp(Color.White, st.primary, 0.14f),
+        outline = lerp(Color.White, st.primary, 0.3f),
+        outlineVariant = lerp(Color.White, st.primary, 0.16f),
+        error = Color(0xFFD32F2F),
     )
 }
 
-private val PmShapes = Shapes(
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
+private fun typographyFor(f: FontFamily) = Typography().let { t ->
+    fun TextStyle.f() = copy(fontFamily = f)
+    t.copy(
+        displayLarge = t.displayLarge.f(), displayMedium = t.displayMedium.f(), displaySmall = t.displaySmall.f(),
+        headlineLarge = t.headlineLarge.f(),
+        headlineMedium = t.headlineMedium.copy(fontWeight = FontWeight.Bold, fontSize = 28.sp, fontFamily = f),
+        headlineSmall = t.headlineSmall.copy(fontWeight = FontWeight.Bold, fontFamily = f),
+        titleLarge = t.titleLarge.copy(fontWeight = FontWeight.Bold, fontFamily = f),
+        titleMedium = t.titleMedium.copy(fontWeight = FontWeight.SemiBold, fontFamily = f),
+        titleSmall = t.titleSmall.f(),
+        bodyLarge = t.bodyLarge.f(), bodyMedium = t.bodyMedium.f(), bodySmall = t.bodySmall.f(),
+        labelLarge = t.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontFamily = f),
+        labelMedium = t.labelMedium.f(), labelSmall = t.labelSmall.f(),
+    )
+}
+
+private fun shapesFor(c: Int) = Shapes(
+    extraSmall = RoundedCornerShape((c / 4).dp),
+    small = RoundedCornerShape((c * 10 / 16).dp),
+    medium = RoundedCornerShape(c.dp),
+    large = RoundedCornerShape((c * 22 / 16).dp),
 )
 
 /** true khi đang ở giao diện tối (dùng cho vài chi tiết như bóng, lớp phủ) */
@@ -115,12 +177,11 @@ val LocalIsDark = staticCompositionLocalOf { true }
 
 @Composable
 fun PlayMusicTheme(dark: Boolean, content: @Composable () -> Unit) {
+    val st = AppTheme.style
+    val colors = androidx.compose.runtime.remember(st, dark) { if (dark) darkColors(st) else lightColors(st) }
+    val typo = androidx.compose.runtime.remember(st.font) { typographyFor(st.font) }
+    val shapes = androidx.compose.runtime.remember(st.corner) { shapesFor(st.corner) }
     androidx.compose.runtime.CompositionLocalProvider(LocalIsDark provides dark) {
-        MaterialTheme(
-            colorScheme = if (dark) DarkColors else LightColors,
-            typography = PmTypography,
-            shapes = PmShapes,
-            content = content
-        )
+        MaterialTheme(colorScheme = colors, typography = typo, shapes = shapes, content = content)
     }
 }

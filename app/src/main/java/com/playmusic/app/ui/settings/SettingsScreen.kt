@@ -31,6 +31,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -96,6 +100,13 @@ fun SettingsScreen(vm: PlayerVM) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("Tối" to 1, "Sáng" to 2, "Theo máy" to 0).forEach { (label, mode) ->
                     FilterChip(selected = vm.themeMode == mode, onClick = { vm.updateTheme(mode) }, label = { Text(label) })
+                }
+            }
+            Text("Phong cách", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
+            AppStyles.chunked(2).forEach { row ->
+                Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { st -> StyleCard(st, vm.styleId == st.id, Modifier.weight(1f)) { vm.updateStyle(st.id) } }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
         }
@@ -240,4 +251,33 @@ fun SettingsScreen(vm: PlayerVM) {
         confirmButton = { TextButton(onClick = { confirmImport = false; importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }) { Text("Chọn file") } },
         dismissButton = { TextButton(onClick = { confirmImport = false }) { Text("Hủy") } }
     )
+}
+
+
+/** Thẻ xem trước một phong cách: nền, thanh phát nhỏ, hai màu nhấn */
+@Composable
+private fun StyleCard(st: AppStyle, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(st.corner.coerceAtMost(20).dp)
+    Column(
+        modifier.clip(shape).background(st.bg)
+            .border(if (selected) 3.dp else 1.dp, if (selected) st.primary else st.card, shape)
+            .clickable(onClick = onClick).padding(12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(34.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape((st.corner / 2).dp))
+                .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(st.secondary, st.primary))))
+            Column(Modifier.padding(start = 8.dp).weight(1f)) {
+                Box(Modifier.fillMaxWidth(0.8f).height(7.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.85f)))
+                Spacer(Modifier.height(5.dp))
+                Box(Modifier.fillMaxWidth(0.5f).height(6.dp).clip(CircleShape).background(st.textSub))
+            }
+            if (selected) Icon(Icons.Rounded.CheckCircle, "Đang dùng", tint = st.primary, modifier = Modifier.size(20.dp))
+        }
+        Box(Modifier.padding(top = 10.dp).fillMaxWidth().height(5.dp).clip(CircleShape).background(st.card)) {
+            Box(Modifier.fillMaxWidth(0.45f).fillMaxHeight().clip(CircleShape).background(st.primary))
+        }
+        Text(st.name, color = Color.White, fontFamily = st.font, fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 10.dp), maxLines = 1)
+        Text(st.desc, color = st.textSub, fontFamily = st.font, style = MaterialTheme.typography.labelSmall, maxLines = 2)
+    }
 }

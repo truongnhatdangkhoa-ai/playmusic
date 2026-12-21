@@ -69,6 +69,15 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         private set
     fun updateTheme(mode: Int) { themeMode = mode; prefs.edit().putInt("theme", mode).apply() }
 
+    /** Phong cách giao diện (màu, góc bo, kiểu chữ) */
+    var styleId by mutableStateOf(prefs.getString("style", "tim") ?: "tim")
+        private set
+    fun updateStyle(id: String) {
+        styleId = id
+        prefs.edit().putString("style", id).apply()
+        AppTheme.style = AppStyles.firstOrNull { it.id == id } ?: AppStyles[0]
+    }
+
     // Yêu thích, nghe gần đây, nguồn đang phát (kiểu ZingMP3)
     var favorites by mutableStateOf(prefs.getStringSet("favorites", emptySet())!!.toSet())
         private set
@@ -518,6 +527,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     var updatingYtdlp by mutableStateOf(false)
 
     init {
+        AppTheme.style = AppStyles.firstOrNull { it.id == styleId } ?: AppStyles[0]
         playlists = loadPlaylists()
         updateTasteSummary()
         NewPipeSource.preferLowData = prefs.getBoolean("audio_low", false)

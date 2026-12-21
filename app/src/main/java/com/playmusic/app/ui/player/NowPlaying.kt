@@ -75,7 +75,7 @@ fun MiniPlayer(vm: PlayerVM, onOpen: () -> Unit) {
                 contentAlignment = Alignment.Center
             ) {
                 Icon(if (vm.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Phát/Tạm dừng",
-                    Modifier.size(28.dp), tint = Color.White)
+                    Modifier.size(28.dp), tint = PmOnAccent)
             }
             IconButton(onClick = { vm.next() }, modifier = Modifier.size(46.dp)) {
                 Icon(Icons.Rounded.SkipNext, "Bài kế", Modifier.size(30.dp), tint = cs.onSurface)
@@ -233,7 +233,7 @@ fun NowPlayingScreen(vm: PlayerVM, onClose: () -> Unit) {
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(if (vm.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Phát/Tạm dừng",
-                        Modifier.size(46.dp), tint = Color.White)
+                        Modifier.size(46.dp), tint = PmOnAccent)
                 }
                 RoundIcon(Icons.Rounded.SkipNext, "Bài kế", 60) { vm.next() }
                 IconButton(onClick = { vm.cycleRepeat() }, modifier = Modifier.size(52.dp)) {

@@ -68,7 +68,7 @@ fun CarModeScreen(vm: PlayerVM, onClose: () -> Unit) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             CarButton(Icons.Rounded.SkipPrevious, "Bài trước", 96) { vm.previous() }
             Box(Modifier.size(140.dp).clip(CircleShape).background(AccentBrush).clickable { vm.togglePlay() }, contentAlignment = Alignment.Center) {
-                Icon(if (vm.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Phát/Tạm dừng", Modifier.size(84.dp), tint = Color.White)
+                Icon(if (vm.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Phát/Tạm dừng", Modifier.size(84.dp), tint = PmOnAccent)
             }
             CarButton(Icons.Rounded.SkipNext, "Bài kế", 96) { vm.next() }
         }
