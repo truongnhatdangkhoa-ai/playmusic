@@ -71,6 +71,7 @@ object MusicSaver {
         val key = uri.lastPathSegment ?: return
         ctx.getSharedPreferences("playmusic", Context.MODE_PRIVATE).edit()
             .putString("artist_$key", item.channel)
+            .putString("title_$key", item.title)
             .putString("ytid_$key", item.id).apply()
         try {
             val dir = File(ctx.filesDir, "art").apply { mkdirs() }

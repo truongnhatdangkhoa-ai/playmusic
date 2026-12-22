@@ -228,7 +228,7 @@ object YouTube {
                 YoutubeDL.getInstance().execute(req, item.id) { progress, _, _ -> onProgress(progress) }
                 val file = dir.listFiles()?.firstOrNull { it.extension.lowercase() in setOf("m4a", "mp3", "opus", "webm") }
                     ?: error("Không thấy file sau khi tải")
-                MusicSaver.save(ctx, file)
+                MusicSaver.save(ctx, file).also { MusicSaver.saveExtras(ctx, it, item) }
             } finally {
                 dir.deleteRecursively()
             }

@@ -45,11 +45,21 @@ object Lyrics {
     private const val UA = "PlayMusic/1.0 (ứng dụng cá nhân; https://github.com/truongnhatdangkhoa-ai/playmusic)"
 
     /** Bỏ phần thừa trong tên bài YouTube: (Official MV), [Lyrics], ft. ... (giữ dấu | để tách đoạn) */
-    fun cleanTitle(t: String): String = t
+    fun cleanTitle(t: String): String = t.trim()
+        // tên file tải về không chứa được "|" nên còn lại 2-3 dấu cách liền nhau: coi là chỗ ngăn đoạn
+        .replace(Regex("\\s{2,}"), " | ")
         .replace(Regex("[\\(\\[【].*?[\\)\\]】]"), " ")
         .replace(Regex("(?i)\\b(official|music video|mv|lyrics?|lyric video|audio|visualizer|video|4k|hd|karaoke|beat)\\b"), " ")
         .replace(Regex("(?i)\\s(ft\\.?|feat\\.?)\\s[^|]*"), " ")
-        .replace(Regex("\\s+"), " ").trim(' ', '-', '–', '•', '|')
+        .replace(Regex("\\s+"), " ").replace(Regex("(\\s*\\|\\s*)+"), " | ").trim(' ', '-', '–', '•', '|')
+
+    /** Bỏ tên ca sĩ không có thật ("Không rõ nghệ sĩ", "<unknown>") */
+    private fun realArtist(a: String): String =
+        if (a.isBlank() || a.equals("Không rõ nghệ sĩ", true) || a.contains("unknown", true) || a == "YouTube") "" else Taste.cleanArtist(a)
+
+    /** Dấu nhận dạng tên bài: chỉ giữ chữ và số, nên bản YouTube và bản đã tải về máy cho cùng kết quả */
+    fun signature(title: String): String =
+        java.text.Normalizer.normalize(title, java.text.Normalizer.Form.NFC).lowercase().filter { it.isLetterOrDigit() }.take(60)
 
     /**
      * Các cách hiểu (ca sĩ, tên bài) có thể có. Ví dụ "JACK - J97 | NGƯỜI DƯNG | Album TAM THÁI TỬ"
@@ -57,7 +67,7 @@ object Lyrics {
      */
     fun candidates(title: String, artist: String): List<Pair<String, String>> {
         val out = LinkedHashSet<Pair<String, String>>()
-        val ch = Taste.cleanArtist(artist)
+        val ch = realArtist(artist)
         val segs = cleanTitle(title).split(Regex("\\s*[|｜]\\s*")).map { it.trim() }.filter { it.length >= 2 }
         val dash = Regex("\\s[-–]\\s")
         if (segs.size >= 2) {
@@ -75,7 +85,7 @@ object Lyrics {
 
     /** Giữ cho tương thích: cách hiểu đầu tiên */
     fun guess(title: String, artist: String): Pair<String, String> =
-        candidates(title, artist).firstOrNull() ?: (Taste.cleanArtist(artist) to cleanTitle(title))
+        candidates(title, artist).firstOrNull() ?: (realArtist(artist) to cleanTitle(title))
 
     private fun tagMs(min: String, sec: String, frac: String): Long =
         min.toLong() * 60_000 + sec.toLong() * 1000 +
@@ -208,62 +218,118 @@ object Lyrics {
     ): LyricsResult = withContext(Dispatchers.IO) {
         // 0) lời người dùng đã chọn cho bài này
         val ov = overrideFile(ctx, mediaId)
-        if (ov.exists()) try { fromJson(JSONObject(ov.readText()))?.let { return@withContext it } } catch (_: Exception) {}
+        if (ov.exists()) try {
+            val o = JSONObject(ov.readText())
+            fromJson(o)?.let { saveTwin(ov.parentFile!!, title, durationMs, o); return@withContext it }
+        } catch (_: Exception) {}
 
-        val cands = candidates(title, artist)
-        val key = (cleanTitle(title) + "|" + Taste.cleanArtist(artist)).lowercase().hashCode().toString(16)
         val dir = File(ctx.filesDir, "lyrics").apply { mkdirs() }
+        val key = (cleanTitle(title) + "|" + realArtist(artist)).lowercase().hashCode().toString(16)
         val cache = File(dir, "$key.json")
         if (!force && cache.exists()) {
             try {
                 val o = JSONObject(cache.readText())
                 if (o.optBoolean("none")) {
-                    if (System.currentTimeMillis() - o.optLong("at") < 3L * 86_400_000) return@withContext LyricsResult.NotFound
-                } else fromJson(o)?.let { return@withContext it }
+                    // "v" cũ: lần tìm đó dùng cách đọc tên bài còn sai, bỏ qua để tìm lại
+                    if (o.optInt("v") >= NONE_VERSION && System.currentTimeMillis() - o.optLong("at") < 3L * 86_400_000) {
+                        fromTwin(dir, title, durationMs)?.let { return@withContext it.first }
+                        return@withContext LyricsResult.NotFound
+                    }
+                } else fromJson(o)?.let { saveTwin(dir, title, durationMs, o); return@withContext it }
             } catch (_: Exception) {}
         }
-        var result: LyricsResult? = null
-        var raw: JSONObject? = null
+        // cùng bài nhưng bản khác (YouTube / đã tải về) từng có lời: dùng chung
+        fromTwin(dir, title, durationMs)?.let { (r, o) ->
+            try { cache.writeText(o.toString()) } catch (_: Exception) {}
+            return@withContext r
+        }
+
+        var found: Pair<LyricsResult, JSONObject>? = null
+        var error: Exception? = null
+        try { found = lookup(candidates(title, artist), durationMs) } catch (e: Exception) { error = e }
+
+        // bài trên máy chưa rõ nguồn: tìm lại đúng bài đó trên YouTube để lấy tên, ca sĩ đầy đủ và phụ đề
+        var yt = ytId
+        if (found == null && yt == null && durationMs > 0) {
+            val m = try { matchYoutube(title, artist, durationMs) } catch (_: Exception) { null }
+            if (m != null) {
+                yt = m.id
+                val k = mediaId.removePrefix("local:")
+                val p = ctx.getSharedPreferences("playmusic", Context.MODE_PRIVATE)
+                p.edit().putString("ytid_$k", m.id).apply {
+                    if (realArtist(artist).isEmpty() && !p.contains("artist_$k")) putString("artist_$k", m.channel)
+                }.apply()
+                try { found = lookup(candidates(m.title, m.channel), durationMs) } catch (e: Exception) { error = e }
+            }
+        }
+        // phụ đề YouTube
+        if (found == null && yt != null) (fromYoutube(yt) as? LyricsResult.Synced)?.let { r ->
+            found = r to JSONObject().put("syncedLyrics", toLrc(r.lines)).put("source", "youtube")
+        }
+        val ok = found
+        if (ok == null) {
+            // lỗi mạng thì không ghi nhớ là "không có lời"
+            error?.let { throw it }
+            try { cache.writeText(JSONObject().put("none", true).put("v", NONE_VERSION).put("at", System.currentTimeMillis()).toString()) } catch (_: Exception) {}
+            return@withContext LyricsResult.NotFound
+        }
+        try { cache.writeText(ok.second.toString()) } catch (_: Exception) {}
+        saveTwin(dir, title, durationMs, ok.second)
+        ok.first
+    }
+
+    private const val NONE_VERSION = 2
+
+    private fun toLrc(lines: List<LrcLine>) = lines.joinToString("\n") { l ->
+        "[%02d:%02d.%02d]%s".format(java.util.Locale.US, l.timeMs / 60000, (l.timeMs / 1000) % 60, (l.timeMs % 1000) / 10, l.text) }
+
+    // ---- dùng chung lời giữa các bản của cùng một bài ----
+    private fun twinFile(dir: File, title: String) = signature(title).takeIf { it.length >= 8 }?.let { File(dir, "s_" + it.hashCode().toString(16) + ".json") }
+
+    private fun saveTwin(dir: File, title: String, durationMs: Long, raw: JSONObject) {
+        try { twinFile(dir, title)?.writeText(JSONObject().put("dur", durationMs).put("raw", raw).toString()) } catch (_: Exception) {}
+    }
+
+    private fun fromTwin(dir: File, title: String, durationMs: Long): Pair<LyricsResult, JSONObject>? = try {
+        twinFile(dir, title)?.takeIf { it.exists() }?.let { f ->
+            val o = JSONObject(f.readText())
+            val d = o.optLong("dur")
+            if (d > 0 && durationMs > 0 && kotlin.math.abs(d - durationMs) > 5_000) null
+            else o.getJSONObject("raw").let { raw -> fromJson(raw)?.let { it to raw } }
+        }
+    } catch (_: Exception) { null }
+
+    /** Tìm trên YouTube đúng bài này: cùng tên và lệch thời lượng không quá 3 giây */
+    private suspend fun matchYoutube(title: String, artist: String, durationMs: Long): YtItem? {
+        val sig = signature(title)
+        if (sig.length < 6) return null
+        val near = NewPipeSource.search((title + " " + realArtist(artist)).replace(Regex("\\s+"), " ").trim().take(120))
+            .filter { kotlin.math.abs(it.durationSec * 1000 - durationMs) <= 3_000 }
+        return near.firstOrNull { signature(it.title) == sig }
+            ?: near.firstOrNull { val o = signature(it.title); o.contains(sig) || o.length >= 6 && sig.contains(o) }
+    }
+
+    /** Tìm trên LRCLIB theo các cách hiểu tên bài */
+    private fun lookup(cands: List<Pair<String, String>>, durationMs: Long): Pair<LyricsResult, JSONObject>? {
         fun durOk(o: JSONObject) = durationMs <= 0 || kotlin.math.abs(o.optDouble("duration", 0.0) * 1000 - durationMs) < 12_000
-        try {
-            // 1) khớp chính xác theo từng cách hiểu tên bài
-            for ((a, t) in cands.take(4)) {
-                val dur = if (durationMs > 0) "&duration=${durationMs / 1000}" else ""
-                get("https://lrclib.net/api/get?artist_name=${enc(a)}&track_name=${enc(t)}$dur")?.let { txt ->
-                    val o = JSONObject(txt); fromJson(o)?.let { result = it; raw = o }
-                }
-                if (result != null) break
-            }
-            // 2) tìm rộng: theo tên bài + ca sĩ, rồi chỉ tên bài; ưu tiên lời đồng bộ và thời lượng gần nhất
-            if (result == null) {
-                val queries = LinkedHashSet<String>()
-                cands.forEach { (a, t) -> queries += "$t $a"; queries += t }
-                for (q in queries.take(6)) {
-                    val arr = get("https://lrclib.net/api/search?q=${enc(q)}")?.let { JSONArray(it) } ?: continue
-                    val best = (0 until arr.length()).map { arr.getJSONObject(it) }.filter { durOk(it) && fromJson(it) != null }
-                        .sortedWith(compareBy(
-                            { if (it.optString("syncedLyrics").isNullOrBlank() || it.optString("syncedLyrics") == "null") 1 else 0 },
-                            { if (durationMs > 0) kotlin.math.abs(it.optDouble("duration", 0.0) * 1000 - durationMs) else 0.0 }
-                        )).firstOrNull()
-                    if (best != null) { result = fromJson(best); raw = best; break }
-                }
-            }
-        } catch (e: Exception) {
-            if (result == null && ytId == null) throw e
-        }
-        // 3) phụ đề YouTube (bài YouTube hoặc bài đã tải từ YouTube)
-        if (result == null && ytId != null) {
-            fromYoutube(ytId)?.let { r ->
-                result = r
-                val lines = (r as LyricsResult.Synced).lines
-                val lrc = lines.joinToString("\n") { l -> "[%02d:%02d.%02d]%s".format(l.timeMs / 60000, (l.timeMs / 1000) % 60, (l.timeMs % 1000) / 10, l.text) }
-                raw = JSONObject().put("syncedLyrics", lrc).put("source", "youtube")
+        // 1) khớp chính xác (cần có tên ca sĩ)
+        for ((a, t) in cands.filter { it.first.isNotBlank() }.take(4)) {
+            val dur = if (durationMs > 0) "&duration=${durationMs / 1000}" else ""
+            get("https://lrclib.net/api/get?artist_name=${enc(a)}&track_name=${enc(t)}$dur")?.let { txt ->
+                val o = JSONObject(txt); fromJson(o)?.let { return it to o }
             }
         }
-        try {
-            if (result != null && raw != null) cache.writeText(raw.toString())
-            else cache.writeText(JSONObject().put("none", true).put("at", System.currentTimeMillis()).toString())
-        } catch (_: Exception) {}
-        result ?: LyricsResult.NotFound
+        // 2) tìm rộng: tên bài + ca sĩ, rồi chỉ tên bài; ưu tiên lời đồng bộ và thời lượng gần nhất
+        val queries = LinkedHashSet<String>()
+        cands.forEach { (a, t) -> queries += "$t $a".trim(); queries += t }
+        for (q in queries.take(6)) {
+            val arr = get("https://lrclib.net/api/search?q=${enc(q)}")?.let { JSONArray(it) } ?: continue
+            (0 until arr.length()).map { arr.getJSONObject(it) }.filter { durOk(it) && fromJson(it) != null }
+                .sortedWith(compareBy(
+                    { if (it.optString("syncedLyrics").isNullOrBlank() || it.optString("syncedLyrics") == "null") 1 else 0 },
+                    { if (durationMs > 0) kotlin.math.abs(it.optDouble("duration", 0.0) * 1000 - durationMs) else 0.0 }
+                )).firstOrNull()?.let { return fromJson(it)!! to it }
+        }
+        return null
     }
 }

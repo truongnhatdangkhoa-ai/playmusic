@@ -67,7 +67,7 @@ object LocalLibrary {
                     songs += Song(
                         mediaId = "local:$id",
                         uri = ContentUris.withAppendedId(collection, id),
-                        title = c.getString(iTitle) ?: "Không tên",
+                        title = prefs.getString("title_$id", null) ?: c.getString(iTitle) ?: "Không tên",
                         artist = artist,
                         album = c.getString(iAlbum) ?: "",
                         durationMs = c.getLong(iDur),
