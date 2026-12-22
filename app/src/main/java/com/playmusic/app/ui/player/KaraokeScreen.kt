@@ -67,6 +67,7 @@ fun KaraokeScreen(vm: PlayerVM, onClose: () -> Unit) {
     LaunchedEffect(item?.mediaId) { vm.loadLyrics() }
     var pos by remember { mutableLongStateOf(vm.livePosition()) }
     LaunchedEffect(Unit) { while (true) { pos = vm.livePosition(); delay(40) } }
+    KaraokeBackdropEffect(vm, land)
     val lpos = pos + vm.lyricOffset // vị trí dùng cho lời
     var askRecord by remember { mutableStateOf(false) }
     if (askRecord) RecordDialog(vm) { askRecord = false }
@@ -82,6 +83,7 @@ fun KaraokeScreen(vm: PlayerVM, onClose: () -> Unit) {
                 IconButton(onClick = { portrait() }) { Icon(Icons.Rounded.ScreenRotation, "Màn hình dọc", tint = Color.White.copy(alpha = 0.8f)) }
                 Text(item?.mediaMetadata?.title?.toString() ?: "", color = Color.White.copy(alpha = 0.8f),
                     style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                KaraokeBackdropToggle(vm, Color.White.copy(alpha = 0.8f))
                 if (vm.recording) TextButton(onClick = { vm.stopRecording() }) { Text("■ Dừng thu ${formatTime(vm.recordMs)}", color = Color(0xFFFF6B7A)) }
                 else IconButton(onClick = { vm.togglePlay() }) {
                     Icon(if (vm.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Phát/Tạm dừng", tint = Color.White.copy(alpha = 0.8f))
@@ -105,6 +107,7 @@ fun KaraokeScreen(vm: PlayerVM, onClose: () -> Unit) {
                     Text(item?.mediaMetadata?.artist?.toString() ?: "", color = Color.White.copy(alpha = 0.7f),
                         style = MaterialTheme.typography.bodySmall, maxLines = 1)
                 }
+                KaraokeBackdropToggle(vm)
                 IconButton(onClick = { manual = true }) { Icon(Icons.Rounded.ManageSearch, "Tìm lời thủ công", tint = Color.White) }
                 IconButton(onClick = { setLandscape(act, true) }) { Icon(Icons.Rounded.ScreenRotation, "Xem ngang", tint = Color.White) }
             }
@@ -270,15 +273,12 @@ private fun KaraokeLines(lines: List<LrcLine>, pos: Long) {
     }
 }
 
-/** Khung "video karaoke": ảnh bài hát làm nền, hai dòng chữ so le chạy màu ở phía dưới. */
+/** Khung "video karaoke": video YouTube hoặc ảnh bài hát làm nền, hai dòng chữ so le chạy màu ở phía dưới. */
 @Composable
 private fun KaraokeVideo(vm: PlayerVM, lines: List<LrcLine>?, pos: Long, modifier: Modifier,
                          corner: androidx.compose.ui.unit.Dp = 18.dp, maxFont: androidx.compose.ui.unit.TextUnit = 32.sp) {
-    val item = vm.current
     Box(modifier.clip(RoundedCornerShape(corner)).background(Color(0xFF15121F))) {
-        if (item != null) SongArt(item.localConfiguration?.uri, item.mediaMetadata.artworkUri, Modifier.fillMaxSize(), 0.dp)
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-            0f to Color.Black.copy(alpha = 0.15f), 0.5f to Color.Black.copy(alpha = 0.25f), 1f to Color.Black.copy(alpha = 0.65f))))
+        KaraokeBackdropView(vm, Modifier.fillMaxSize())
         if (lines.isNullOrEmpty()) {
             Text(if (vm.lyricsLoading) "Đang tìm lời…" else "Chưa có lời chạy cho bài này", color = Color.White,
                 modifier = Modifier.align(Alignment.Center))

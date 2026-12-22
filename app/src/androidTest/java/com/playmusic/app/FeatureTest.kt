@@ -121,6 +121,64 @@ class FeatureTest {
         main { b.release() }
     }
 
+    /** Video nền karaoke (dùng video giả có sẵn): bám theo nhạc, không có tiếng, lỗi thì về ảnh bìa */
+    @Test fun karaokeVideoFollowsMusic() {
+        val f = java.io.File(ctx.cacheDir, "clip.mp4")
+        assertTrue("thiếu video thử", f.exists())
+        ActivityScenario.launch(MainActivity::class.java).use { sc ->
+            lateinit var act: MainActivity; lateinit var vm: PlayerVM
+            sc.onActivity { act = it; vm = ViewModelProvider(it)[PlayerVM::class.java] }
+            waitFor(20_000, "thư viện") { main { vm.library.any { it.title == "Bai Thu Mot" } } }
+            val song = main { vm.library.first { it.title == "Bai Thu Mot" } }
+            val prefs = ctx.getSharedPreferences("playmusic", android.content.Context.MODE_PRIVATE)
+            val key = "ytid_${song.uri.lastPathSegment}"
+            prefs.edit().putString(key, "giaLap").commit()
+            val lrc = (0 until 40).joinToString("\n") { "[%02d:%02d.00]Chiều nay gió nhẹ qua hiên nhà".format(it * 5 / 60, it * 5 % 60) }
+            com.playmusic.app.data.repository.Lyrics.saveManual(ctx, song.mediaId, org.json.JSONObject().put("syncedLyrics", lrc))
+            val b = vm.karaBackdrop
+            var bad = false
+            fun drift() = main { vm.livePosition() - b.player!!.currentPosition }
+            fun synced(what: String) {
+                waitFor(15_000, "$what: hình khớp nhạc") { main { b.visible && b.player != null } && kotlin.math.abs(drift()) < 150 }
+                Thread.sleep(1500)
+                val d = drift(); log("video nền, $what: lệch $d ms"); assertTrue("$what lệch $d ms", kotlin.math.abs(d) < 250)
+            }
+            try {
+                main {
+                    b.source = { id, _ -> assertEquals("giaLap", id); if (bad) throw java.io.IOException("mất mạng giả") else Uri.fromFile(f).toString() }
+                    vm.updateKaraVideo(true); vm.playList(listOf(song), 0); vm.showKaraoke = true
+                }
+                waitFor(20_000, "nhạc chạy") { main { vm.isPlaying } }
+                synced("lúc đầu")
+                main { assertNull("video nền không được có tiếng", b.player!!.audioFormat); assertEquals(0f, b.player!!.volume) }
+                log("KARA_READY"); Thread.sleep(5000)
+                main { act.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
+                Thread.sleep(3000); synced("xoay ngang"); log("KARA_LAND"); Thread.sleep(5000)
+                main { act.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+                Thread.sleep(2000)
+                main { vm.seekTo(40_000) }; synced("tua tới")
+                main { vm.seekTo(5_000) }; synced("tua lui")
+                main { vm.togglePlay() }
+                waitFor(5_000, "video dừng theo nhạc") { main { !vm.isPlaying && !b.player!!.isPlaying } }
+                val p0 = main { b.player!!.currentPosition }; Thread.sleep(1500)
+                assertEquals("đang dừng thì hình đứng yên", p0, main { b.player!!.currentPosition })
+                main { vm.togglePlay() }; synced("phát tiếp")
+                main { PlayerService.current!!.setPlaybackSpeed(1.5f) }; Thread.sleep(3000); synced("tốc độ 1.5x")
+                main { PlayerService.current!!.setPlaybackSpeed(1f) }
+                main { vm.updateKaraVideo(false) }
+                waitFor(5_000, "tắt nền video") { main { b.player == null && !b.visible } }
+                assertTrue("tắt nền video thì nhạc vẫn chạy", main { vm.isPlaying })
+                bad = true
+                main { vm.updateKaraVideo(true) }; Thread.sleep(3000)
+                main { assertFalse("lỗi mạng thì hiện ảnh bìa", b.visible); assertTrue(vm.isPlaying) }
+                log("video nền: tắt công tắc và lỗi mạng đều về ảnh bìa, nhạc không dừng")
+            } finally {
+                main { vm.exitKaraoke(); vm.updateKaraVideo(true); if (vm.isPlaying) vm.togglePlay() }
+                prefs.edit().remove(key).commit()
+            }
+        }
+    }
+
     @Test fun videoGoesPictureInPicture() {
         val f = java.io.File(ctx.cacheDir, "clip.mp4")
         assertTrue("thiếu video thử", f.exists()) // kịch bản smoke.py chép sẵn

@@ -53,5 +53,6 @@ Dự án dùng cá nhân. Tải nội dung từ YouTube trái điều khoản c�
 - Chống lỗi tự đóng: nhật ký lỗi và chế độ an toàn (vẫn tải được bản cập nhật). Mỗi bản được mở thử trên máy ảo (`ci/smoke.py`, `app/src/androidTest`) trước khi phát hành.
 - Tách beat, tải nhạc, tải video chạy bằng dịch vụ nền có thông báo tiến độ.
 - Karaoke: đổi tông, chỉnh lời sớm/trễ, thu âm ghép beat, lưu beat ra thư mục Nhạc.
+- Karaoke: bài có nguồn YouTube thì video chạy làm nền sau lời (chỉ hình, không tiếng), bật/tắt ngay trên màn hình hát.
 - Nhớ tạm nhạc YouTube, chuyển bài mượt, cân bằng âm lượng, tốc độ phát.
 - Video thu nhỏ ngoài app, Android Auto.

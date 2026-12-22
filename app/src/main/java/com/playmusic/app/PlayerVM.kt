@@ -1581,6 +1581,17 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     fun updatePip(on: Boolean) { pipOn = on; prefs.edit().putBoolean("pip_on", on).apply() }
     var inPip by mutableStateOf(false)
 
+    // ---- Video làm nền màn hình hát ----
+    var karaVideoOn by mutableStateOf(prefs.getBoolean("kara_video", true))
+        private set
+    fun updateKaraVideo(on: Boolean) {
+        karaVideoOn = on
+        prefs.edit().putBoolean("kara_video", on).apply()
+        status = if (on) "Đã bật nền video (tốn thêm dữ liệu mạng)" else "Đã tắt nền video, dùng ảnh bìa"
+    }
+    val karaBackdrop = KaraokeBackdrop(app)
+    fun audioClock() = AudioClock(livePosition(), isPlaying, controller?.playbackParameters?.speed ?: 1f)
+
     // Đặt cuối cùng: mọi thuộc tính ở trên đã sẵn sàng
     init {
         BgWork.vm = this

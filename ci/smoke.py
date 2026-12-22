@@ -155,14 +155,15 @@ def t_inst():
     c = f"/data/data/{PKG}/cache"; own = shell(f"stat -c %u:%g {c}").strip(); sh("push", "ci/media/clip.mp4", f"{c}/clip.mp4"); shell(f"chown {own} {c}/clip.mp4; restorecon {c}/clip.mp4")
     f = glob.glob("testapk/**/*.apk", recursive=True)[0]; r = sh("install", "-r", "-g", "-t", f); assert "Success" in r, r
     shell(f"am force-stop {PKG}"); p = subprocess.Popen(["adb", "shell", f"am instrument -w {PKG}.test/androidx.test.runner.AndroidJUnitRunner"], stdout=subprocess.PIPE, text=True, errors="replace")
-    t0 = time.time(); pressed = False
-    while p.poll() is None and time.time() - t0 < 240:
+    t0 = time.time(); pressed = False; marks = {"KARA_READY": "kara_video", "KARA_LAND": "kara_video_ngang"}
+    while p.poll() is None and time.time() - t0 < 420:
+        for m in [m for m in marks if m in shell("logcat -d -s InstTest")]: time.sleep(1); shot(marks.pop(m))
         if not pressed and "PIP_READY" in shell("logcat -d -s InstTest"): shell("input keyevent 3"); pressed = True; time.sleep(3); shot("pip")
         time.sleep(1)
     o = p.stdout.read(); print(o)
     shell("logcat -d -s InstTest").splitlines() and log("   " + "\n   ".join(l.split("InstTest:")[-1].strip() for l in shell("logcat -d -s InstTest").splitlines() if "InstTest:" in l))
     assert "OK (" in o, o[-1500:]; return re.search(r"OK \(.*\)", o).group(0)
-step("Nhớ tạm, Android Auto, chuyển mượt, video thu nhỏ", t_inst)
+step("Nhớ tạm, Android Auto, chuyển mượt, video thu nhỏ, video nền karaoke", t_inst)
 start()
 def t_bg():
     d.press("home"); time.sleep(3); assert pid(); shell(f"am start -n {PKG}/.MainActivity"); time.sleep(3); assert pid(); shot("back_again")
