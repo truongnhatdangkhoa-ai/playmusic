@@ -130,15 +130,16 @@ def t_styles():
             r = [sum(1 for p in px if all(abs(p[i] - c[i]) < 14 for i in range(3))) for c in cols]; best = max(best, r, key=min); time.sleep(1)
         return best
     def pick(label): tap("Mẫu chữ", exact=True); time.sleep(1); shot("style_menu"); tap(label); time.sleep(1)
-    out = []; tap("Lùi 10 giây"); tap("Lùi 10 giây")
+    out = []; tap("Bài trước", exact=True)
     for name, label, cols in (("A", "Xanh – trắng", [(21, 48, 230), (255, 255, 255)]),
                               ("C", "Neon tím", [(185, 168, 220), (20, 12, 40), (106, 31, 224), (255, 255, 255)]),
                               ("D", "Từng chữ sáng", [(255, 224, 102)])):
         pick(label); r = count(cols, name); out.append(f"{name} {r}"); assert min(r) > 1500, f"màu chữ mẫu {name} sai: {r}"
+    shell("settings put secure immersive_mode_confirmations confirmed")   # tắt hộp "Viewing full screen" của Android che màn hình ngang
     tap("Xem ngang"); time.sleep(4); shot("style_D_land"); tap("Mẫu chữ", exact=True); assert has("Neon tím"), "màn hình ngang không có nút"
     shot("style_menu_land"); d.press("back"); time.sleep(1); tap("Màn hình dọc"); time.sleep(3)
     shell(f"am force-stop {PKG}"); start(); tap("Karaoke", exact=True); tap("Beat (1)"); tap("Hát", exact=True); time.sleep(3)
-    tap("Lùi 10 giây"); r = count([(255, 224, 102)], "D_reopen"); assert min(r) > 1500, f"không nhớ mẫu D: {r}"
+    tap("Bài trước", exact=True); r = count([(255, 224, 102)], "D_reopen"); assert min(r) > 1500, f"không nhớ mẫu D: {r}"
     pick("Hồng – vàng"); r = count([(255, 212, 0), (194, 24, 91), (122, 15, 58)], "B_again"); assert min(r) > 1500, f"không về được mẫu B: {r}"
     return "; ".join(out)
 step("Nút chọn mẫu chữ", t_styles)
