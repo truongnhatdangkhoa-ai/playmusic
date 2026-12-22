@@ -121,6 +121,27 @@ def t_lyrics():
         r = (near((255, 212, 0)), near((194, 24, 91)), near((122, 15, 58))); best = max(best, r, key=min); time.sleep(1.2)
     assert min(best) > 1500, f"màu chữ sai (vàng, hồng, hồng đậm) = {best}"; return f"vàng {best[0]}, hồng {best[1]}, hồng đậm {best[2]} điểm ảnh"
 step("Chữ chạy karaoke đúng mẫu", t_lyrics)
+def t_styles():
+    """đổi mẫu chữ A, C, D bằng nút trên màn hình hát, đúng màu, nhớ sau khi mở lại app"""
+    def count(cols, name):
+        best = [0] * len(cols)
+        for k in range(4):
+            im = d.screenshot().convert("RGB"); im.save(f"shots/style_{name}_{k}.png"); w, h = im.size; px = list(im.crop((0, h // 3, w, h * 3 // 4)).getdata())
+            r = [sum(1 for p in px if all(abs(p[i] - c[i]) < 14 for i in range(3))) for c in cols]; best = max(best, r, key=min); time.sleep(1)
+        return best
+    def pick(label): tap("Mẫu chữ", exact=True); time.sleep(1); shot("style_menu"); tap(label); time.sleep(1)
+    out = []; tap("Lùi 10 giây"); tap("Lùi 10 giây")
+    for name, label, cols in (("A", "Xanh – trắng", [(21, 48, 230), (255, 255, 255)]),
+                              ("C", "Neon tím", [(185, 168, 220), (20, 12, 40), (106, 31, 224), (255, 255, 255)]),
+                              ("D", "Từng chữ sáng", [(255, 224, 102)])):
+        pick(label); r = count(cols, name); out.append(f"{name} {r}"); assert min(r) > 1500, f"màu chữ mẫu {name} sai: {r}"
+    tap("Xem ngang"); time.sleep(4); shot("style_D_land"); tap("Mẫu chữ", exact=True); assert has("Neon tím"), "màn hình ngang không có nút"
+    shot("style_menu_land"); d.press("back"); time.sleep(1); tap("Màn hình dọc"); time.sleep(3)
+    shell(f"am force-stop {PKG}"); start(); tap("Karaoke", exact=True); tap("Beat (1)"); tap("Hát", exact=True); time.sleep(3)
+    tap("Lùi 10 giây"); r = count([(255, 224, 102)], "D_reopen"); assert min(r) > 1500, f"không nhớ mẫu D: {r}"
+    pick("Hồng – vàng"); r = count([(255, 212, 0), (194, 24, 91), (122, 15, 58)], "B_again"); assert min(r) > 1500, f"không về được mẫu B: {r}"
+    return "; ".join(out)
+step("Nút chọn mẫu chữ", t_styles)
 def t_rec():
     tap("Thu âm", exact=True); shot("record_dialog"); tap("Thu từ đầu bài"); time.sleep(7); assert has("Đang thu"); shot("recording")
     tap("Dừng thu"); assert has("Bản thu của bạn", 8); shot("take"); tap("Nghe thử"); time.sleep(5); shot("preview"); tap("Lưu", exact=True)

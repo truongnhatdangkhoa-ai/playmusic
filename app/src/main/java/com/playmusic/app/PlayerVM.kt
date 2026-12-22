@@ -1036,6 +1036,10 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     /** 0 = bài gốc, 1 = giảm giọng nhanh, 2 = beat AI */
     var karaokeMode by mutableIntStateOf(0)
         private set
+    /** Mẫu chữ chạy trên màn hình hát */
+    var karaStyle by mutableStateOf(KaraStyle.of(prefs.getString("kara_text", null)))
+        private set
+    fun updateKaraStyle(s: KaraStyle) { karaStyle = s; prefs.edit().putString("kara_text", s.name).apply() }
     /** Tạo beat với mức lọc giọng mạnh */
     var beatStrong by mutableStateOf(prefs.getBoolean("beat_strong", true))
         private set
