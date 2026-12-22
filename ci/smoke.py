@@ -132,9 +132,14 @@ def t_beat():
 if FULL: step("Tách beat khi app chạy nền", t_beat)
 def t_inst():
     import glob
-    sh("push", "ci/media/clip.mp4", "/data/local/tmp/clip.mp4"); shell("chmod 644 /data/local/tmp/clip.mp4")
+    c = f"/data/data/{PKG}/cache"; own = shell(f"stat -c %u:%g {c}").strip(); sh("push", "ci/media/clip.mp4", f"{c}/clip.mp4"); shell(f"chown {own} {c}/clip.mp4; restorecon {c}/clip.mp4")
     f = glob.glob("testapk/**/*.apk", recursive=True)[0]; r = sh("install", "-r", "-g", "-t", f); assert "Success" in r, r
-    shell(f"am force-stop {PKG}"); o = shell(f"am instrument -w {PKG}.test/androidx.test.runner.AndroidJUnitRunner"); print(o)
+    shell(f"am force-stop {PKG}"); p = subprocess.Popen(["adb", "shell", f"am instrument -w {PKG}.test/androidx.test.runner.AndroidJUnitRunner"], stdout=subprocess.PIPE, text=True)
+    t0 = time.time(); pressed = False
+    while p.poll() is None and time.time() - t0 < 240:
+        if not pressed and "PIP_READY" in shell("logcat -d -s InstTest"): shell("input keyevent 3"); pressed = True; time.sleep(3); shot("pip")
+        time.sleep(1)
+    o = p.stdout.read(); print(o)
     shell("logcat -d -s InstTest").splitlines() and log("   " + "\n   ".join(l.split("InstTest:")[-1].strip() for l in shell("logcat -d -s InstTest").splitlines() if "InstTest:" in l))
     assert "OK (" in o, o[-1500:]; return re.search(r"OK \(.*\)", o).group(0)
 step("Nhớ tạm, Android Auto, chuyển mượt, video thu nhỏ", t_inst)

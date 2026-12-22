@@ -123,17 +123,15 @@ class FeatureTest {
 
     @Test fun videoGoesPictureInPicture() {
         val f = java.io.File(ctx.cacheDir, "clip.mp4")
-        inst.uiAutomation.executeShellCommand("cat /data/local/tmp/clip.mp4").use { p ->
-            android.os.ParcelFileDescriptor.AutoCloseInputStream(p).use { i -> f.outputStream().use { i.copyTo(it) } }
-        }
+        assertTrue("thiếu video thử", f.exists()) // kịch bản smoke.py chép sẵn
         ActivityScenario.launch(MainActivity::class.java).use { sc ->
             lateinit var act: MainActivity; lateinit var vm: PlayerVM
             sc.onActivity { act = it; vm = ViewModelProvider(it)[PlayerVM::class.java]
                 vm.openVideoFile(YtItem("t", "Video thử", "CI", 60, "", ""), Uri.fromFile(f)) }
             waitFor(20_000, "video chạy") { main { vm.videoPlaying } }
             Thread.sleep(1500)
-            inst.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
-            waitFor(10_000, "vào chế độ thu nhỏ") { main { act.isInPictureInPictureMode && vm.inPip } }
+            log("PIP_READY") // smoke.py thấy dòng này thì bấm nút Home
+            waitFor(20_000, "vào chế độ thu nhỏ") { main { act.isInPictureInPictureMode && vm.inPip } }
             val p0 = main { vm.videoPlayer!!.currentPosition }; Thread.sleep(2500); val p1 = main { vm.videoPlayer!!.currentPosition }
             log("video thu nhỏ: chạy tiếp từ $p0 tới $p1 ms")
             assertTrue("video phải chạy tiếp ($p0 -> $p1)", p1 > p0 + 1000)
