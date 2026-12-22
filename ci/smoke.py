@@ -43,8 +43,8 @@ def step(name, fn, critical=False):
 def find(t, tries=40):
     """cuộn xuống tới khi thấy chữ"""
     for _ in range(tries):
-        if d(textContains=t).exists and d(textContains=t)[0].info["bounds"]["bottom"] < 1650: return
-        d.swipe(540, 1450, 540, 950, 0.9); time.sleep(0.5)
+        if t in d.dump_hierarchy(): d.swipe(540, 1300, 540, 1000, 0.6); time.sleep(0.8); return
+        d.swipe(540, 1400, 540, 1000, 0.6); time.sleep(0.4)
     raise AssertionError(f"cuộn không thấy '{t}'")
 def start():
     shell(f"am start -W -n {PKG}/.MainActivity"); time.sleep(6)
@@ -124,25 +124,21 @@ def t_beat():
     d.open_notification(); time.sleep(2); shot("beat_notification"); d.press("back"); shell(f"am kill {PKG}")
     t0 = time.time()
     while time.time() - t0 < 420:
-        if len([l for l in shell(f"ls /data/data/{PKG}/files/karaoke").split() if l.endswith(".m4a")]) >= 2: break
+        if len([l for l in shell(f"ls /data/data/{PKG}/files/karaoke").split() if l.endswith(".m4a") and ".tmp." not in l]) >= 2: break
         time.sleep(5)
     else: raise AssertionError("chưa xong sau 7 phút: " + shell(f"ls -la /data/data/{PKG}/files/karaoke /data/data/{PKG}/files/karaoke-model"))
     took = int(time.time() - t0); time.sleep(3); assert "WorkService" not in shell(f"dumpsys activity services {PKG}"), "dịch vụ nền không tự tắt"
     d.open_notification(); time.sleep(2); shot("beat_done"); d.press("back"); start(); return f"{took} giây"
 if FULL: step("Tách beat khi app chạy nền", t_beat)
-def ytsearch(q):
-    shell(f"am force-stop {PKG}"); start(); tap("YouTube", exact=True); time.sleep(3); e = d(className="android.widget.EditText")
-    e.click(); e.set_text(q); d.press("enter"); time.sleep(10); d.press("back") if d(packageName="com.google.android.inputmethod.latin").exists else None; time.sleep(1)
-def t_cache():
-    ytsearch("me at the zoo"); shot("yt_result"); d(textContains="Nghe thử")[0].click(); time.sleep(11); shot("yt_play"); a = media()
-    d(textContains="Nghe thử")[0].click(); time.sleep(4); b = media(); d.click(300, 1900); time.sleep(2); shot("yt_replay")
-    t = d.dump_hierarchy(); assert "Đã nhớ trên máy" in t, f"không phát từ bộ nhớ tạm; lần 1 {a}, lần 2 {b}; " + " ".join(re.findall(r"[^\"]*(?:lấy link|thất bại|Không)[^\"]*", t)); return str(b)
-if FULL: step("YouTube: nghe lại từ bộ nhớ tạm", t_cache)
-def t_pip():
-    ytsearch("big buck bunny"); d(description="Tùy chọn")[0].click(); time.sleep(1); tap("Xem video"); time.sleep(16); shot("video")
-    d.press("home"); time.sleep(4); shot("pip"); w = shell("dumpsys activity activities"); pinned = "pinned" in w
-    start(); shot("pip_back"); assert pinned, "không vào chế độ thu nhỏ"; assert has("Chất lượng"), "không trở lại màn hình video"
-if FULL: step("Video thu nhỏ ngoài app", t_pip)
+def t_inst():
+    import glob
+    sh("push", "ci/media/clip.mp4", "/data/local/tmp/clip.mp4"); shell("chmod 644 /data/local/tmp/clip.mp4")
+    f = glob.glob("testapk/**/*.apk", recursive=True)[0]; r = sh("install", "-r", "-g", "-t", f); assert "Success" in r, r
+    shell(f"am force-stop {PKG}"); o = shell(f"am instrument -w {PKG}.test/androidx.test.runner.AndroidJUnitRunner"); print(o)
+    shell("logcat -d -s InstTest").splitlines() and log("   " + "\n   ".join(l.split("InstTest:")[-1].strip() for l in shell("logcat -d -s InstTest").splitlines() if "InstTest:" in l))
+    assert "OK (" in o, o[-1500:]; return re.search(r"OK \(.*\)", o).group(0)
+step("Nhớ tạm, Android Auto, chuyển mượt, video thu nhỏ", t_inst)
+start()
 def t_bg():
     d.press("home"); time.sleep(3); assert pid(); shell(f"am start -n {PKG}/.MainActivity"); time.sleep(3); assert pid(); shot("back_again")
 step("Ra ngoài rồi mở lại", t_bg, True)

@@ -27,7 +27,7 @@ jobs:
           gradle-version: 8.9
 
       - name: Build release APK
-        run: gradle :app:assembleRelease --no-daemon -PversionCode=${{ github.run_number }} -PversionName=1.0.${{ github.run_number }}
+        run: gradle :app:assembleRelease :app:assembleReleaseAndroidTest --no-daemon -PversionCode=${{ github.run_number }} -PversionName=1.0.${{ github.run_number }}
 
       - name: Name the APK
         run: cp app/build/outputs/apk/release/app-release.apk PlayMusic.apk
@@ -36,6 +36,11 @@ jobs:
         with:
           name: PlayMusic-apk
           path: PlayMusic.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-apk
+          path: app/build/outputs/apk/androidTest/release/*.apk
 
   # Mở thử đúng file APK sắp phát hành trên máy ảo Android; app tự đóng thì không phát hành
   smoke:
@@ -48,6 +53,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: PlayMusic-apk
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-apk
+          path: testapk
 
       - name: Bật tăng tốc máy ảo
         run: |

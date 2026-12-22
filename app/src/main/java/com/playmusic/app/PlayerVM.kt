@@ -475,6 +475,14 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Mở một file video có sẵn (dùng cho bài thử tự động) */
+    internal fun openVideoFile(item: YtItem, uri: android.net.Uri) {
+        videoItem = item
+        videoMinimized = false
+        videoLabel = "thử"
+        ensureVideoPlayer().apply { setMediaItem(MediaItem.fromUri(uri)); prepare(); playWhenReady = true }
+    }
+
     fun toggleVideoPlay() { videoPlayer?.let { if (it.isPlaying) it.pause() else it.play() } }
     fun minimizeVideo() { videoMinimized = true }
     fun expandVideo() { videoMinimized = false }
@@ -818,9 +826,17 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         status = "Đã thêm ${add.size} bài vào \"${p.name}\""
     }
 
+    /** Phát tiếp; bài đã hết (hoặc đứng ở cuối bài) thì phát lại từ đầu */
+    private fun playFromHere(c: MediaController) {
+        if (c.playbackState == Player.STATE_IDLE) c.prepare()
+        val atEnd = c.duration > 0 && c.currentPosition >= c.duration - 1000
+        if (c.playbackState == Player.STATE_ENDED || atEnd) c.seekTo(0)
+        c.play()
+    }
+
     fun togglePlay() {
         val c = controller ?: return
-        if (c.isPlaying) c.pause() else c.play()
+        if (c.isPlaying) c.pause() else playFromHere(c)
     }
 
     fun next() {
@@ -1211,7 +1227,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     fun startKaraoke(song: Song, list: List<Song>) {
         val mode = if (hasBeat(song.mediaId)) 2 else 1
         if (current?.mediaId == song.mediaId) {
-            setKaraoke(mode); controller?.play()
+            setKaraoke(mode); controller?.let { playFromHere(it) }
         } else {
             pendingKaraoke = song.mediaId to mode
             val l = list.ifEmpty { listOf(song) }
