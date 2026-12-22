@@ -96,7 +96,7 @@ def t_kara():
     shell(f"""echo '{{"id":"local:{sid}","title":"Bai Thu Mot","artist":"CI","yt":""}}' > {base}/local_{sid}.json""")
     shell(f"chown -R {own} {base}; restorecon -R {base}")
     shell(f"am force-stop {PKG}"); start(); tap("Karaoke", exact=True); tap("Beat (1)"); shot("beats"); tap("Hát", exact=True); time.sleep(3); shot("karaoke")
-    assert has("Beat AI"), "không có nút Beat AI"
+    assert has("Beat AI"), "không có nút Beat AI"; tap("Bài trước", exact=True)
     tap("Tăng tông", exact=True); tap("Tăng tông", exact=True); tap("Lời sớm hơn", exact=True); time.sleep(1); shot("karaoke_tone")
     t = d.dump_hierarchy(); assert "+2" in t, "tông không đổi"; assert "0.25s" in t or "0,25s" in t, "lời không đổi"
     s = media(); assert s[0] == "PLAYING", s; return s

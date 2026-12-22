@@ -312,24 +312,32 @@ object Lyrics {
     /** Tìm trên LRCLIB theo các cách hiểu tên bài */
     private fun lookup(cands: List<Pair<String, String>>, durationMs: Long): Pair<LyricsResult, JSONObject>? {
         fun durOk(o: JSONObject) = durationMs <= 0 || kotlin.math.abs(o.optDouble("duration", 0.0) * 1000 - durationMs) < 12_000
+        // có thời gian từng chữ (chữ chạy karaoke mượt nhất)
+        fun byWord(o: JSONObject) = wordTag.containsMatchIn(o.optString("syncedLyrics"))
+        var best: Pair<LyricsResult, JSONObject>? = null
         // 1) khớp chính xác (cần có tên ca sĩ)
         for ((a, t) in cands.filter { it.first.isNotBlank() }.take(4)) {
             val dur = if (durationMs > 0) "&duration=${durationMs / 1000}" else ""
             get("https://lrclib.net/api/get?artist_name=${enc(a)}&track_name=${enc(t)}$dur")?.let { txt ->
-                val o = JSONObject(txt); fromJson(o)?.let { return it to o }
+                val o = JSONObject(txt); fromJson(o)?.let { if (byWord(o)) return it to o; best = it to o }
             }
+            if (best != null) break
         }
         // 2) tìm rộng: tên bài + ca sĩ, rồi chỉ tên bài; ưu tiên lời đồng bộ và thời lượng gần nhất
         val queries = LinkedHashSet<String>()
         cands.forEach { (a, t) -> queries += "$t $a".trim(); queries += t }
-        for (q in queries.take(6)) {
+        // đã có lời theo dòng thì chỉ tìm thêm 2 lượt xem có bản theo từng chữ không
+        for (q in queries.take(if (best?.first is LyricsResult.Synced) 2 else 6)) {
             val arr = get("https://lrclib.net/api/search?q=${enc(q)}")?.let { JSONArray(it) } ?: continue
-            (0 until arr.length()).map { arr.getJSONObject(it) }.filter { durOk(it) && fromJson(it) != null }
-                .sortedWith(compareBy(
+            val hits = (0 until arr.length()).map { arr.getJSONObject(it) }.filter { durOk(it) && fromJson(it) != null }
+            hits.filter { byWord(it) && (durationMs <= 0 || kotlin.math.abs(it.optDouble("duration", 0.0) * 1000 - durationMs) <= 4_000) }
+                .minByOrNull { kotlin.math.abs(it.optDouble("duration", 0.0) * 1000 - durationMs) }?.let { return fromJson(it)!! to it }
+            if (best?.first is LyricsResult.Synced) continue
+            hits.sortedWith(compareBy(
                     { if (it.optString("syncedLyrics").isNullOrBlank() || it.optString("syncedLyrics") == "null") 1 else 0 },
                     { if (durationMs > 0) kotlin.math.abs(it.optDouble("duration", 0.0) * 1000 - durationMs) else 0.0 }
                 )).firstOrNull()?.let { return fromJson(it)!! to it }
         }
-        return null
+        return best
     }
 }
