@@ -154,7 +154,12 @@ object Lyrics {
         return out
     }
 
-    private fun get(url: String): String? {
+    /** Nơi tải dữ liệu; bài thử thay bằng dữ liệu có sẵn */
+    internal var fetch: (String) -> String? = ::download
+
+    private fun get(url: String): String? = fetch(url)
+
+    private fun download(url: String): String? {
         val c = URL(url).openConnection() as HttpURLConnection
         return try {
             c.setRequestProperty("User-Agent", UA)
@@ -214,35 +219,33 @@ object Lyrics {
 
     suspend fun find(
         ctx: Context, mediaId: String, title: String, artist: String, durationMs: Long,
-        ytId: String?, force: Boolean = false
+        ytId: String?, force: Boolean = false, onInterim: (LyricsResult) -> Unit = {}
     ): LyricsResult = withContext(Dispatchers.IO) {
         // 0) lời người dùng đã chọn cho bài này
         val ov = overrideFile(ctx, mediaId)
         if (ov.exists()) try {
             val o = JSONObject(ov.readText())
-            fromJson(o)?.let { saveTwin(ov.parentFile!!, title, durationMs, o); return@withContext it }
+            fromJson(o)?.let { saveTwin(ov.parentFile!!, title, durationMs, o, picked = true); return@withContext it }
         } catch (_: Exception) {}
 
         val dir = File(ctx.filesDir, "lyrics").apply { mkdirs() }
         val key = (cleanTitle(title) + "|" + realArtist(artist)).lowercase().hashCode().toString(16)
         val cache = File(dir, "$key.json")
-        if (!force && cache.exists()) {
-            try {
-                val o = JSONObject(cache.readText())
-                if (o.optBoolean("none")) {
-                    // "v" cũ: lần tìm đó dùng cách đọc tên bài còn sai, bỏ qua để tìm lại
-                    if (o.optInt("v") >= NONE_VERSION && System.currentTimeMillis() - o.optLong("at") < 3L * 86_400_000) {
-                        fromTwin(dir, title, durationMs)?.let { return@withContext it.first }
-                        return@withContext LyricsResult.NotFound
-                    }
-                } else fromJson(o)?.let { saveTwin(dir, title, durationMs, o); return@withContext it }
-            } catch (_: Exception) {}
+        var known: Pair<LyricsResult, JSONObject>? = null
+        var none = false
+        if (!force && cache.exists()) try {
+            val o = JSONObject(cache.readText())
+            // "v" cũ: lần tìm đó dùng cách đọc tên bài còn sai, bỏ qua để tìm lại
+            if (o.optBoolean("none")) none = o.optInt("v") >= NONE_VERSION && System.currentTimeMillis() - o.optLong("at") < 3L * 86_400_000
+            else known = fromJson(o)?.let { it to o }
+        } catch (_: Exception) {}
+        // cùng bài nhưng bản khác (YouTube / đã tải về) từng có lời: dùng chung, nhất là khi lời đó tốt hơn
+        fromTwin(dir, title, durationMs)?.let { t ->
+            val k = known
+            if (k == null || quality(t.second) > quality(k.second) && !timedByUser(ctx, mediaId)) known = t
         }
-        // cùng bài nhưng bản khác (YouTube / đã tải về) từng có lời: dùng chung
-        fromTwin(dir, title, durationMs)?.let { (r, o) ->
-            try { cache.writeText(o.toString()) } catch (_: Exception) {}
-            return@withContext r
-        }
+        known?.let { return@withContext preferByWord(ctx, dir, cache, mediaId, title, artist, durationMs, it, onInterim) }
+        if (none) return@withContext LyricsResult.NotFound
 
         var found: Pair<LyricsResult, JSONObject>? = null
         var error: Exception? = null
@@ -273,9 +276,101 @@ object Lyrics {
             try { cache.writeText(JSONObject().put("none", true).put("v", NONE_VERSION).put("at", System.currentTimeMillis()).toString()) } catch (_: Exception) {}
             return@withContext LyricsResult.NotFound
         }
-        try { cache.writeText(ok.second.toString()) } catch (_: Exception) {}
-        saveTwin(dir, title, durationMs, ok.second)
-        ok.first
+        preferByWord(ctx, dir, cache, mediaId, title, artist, durationMs, ok, onInterim)
+    }
+
+    // ---- ưu tiên lời có thời gian từng chữ ----
+
+    /** có thời gian từng chữ (chữ chạy karaoke mượt nhất) */
+    private fun byWord(o: JSONObject) = wordTag.containsMatchIn(o.optString("syncedLyrics"))
+
+    /** 3 = theo từng chữ, 2 = theo dòng, 1 = không đồng bộ */
+    private fun quality(o: JSONObject): Int = when {
+        byWord(o) -> 3
+        fromJson(o) is LyricsResult.Synced -> 2
+        else -> 1
+    }
+
+    /** Người dùng đã chỉnh lời sớm/trễ cho bài này: đổi lời khác sẽ làm sai chỗ đã chỉnh */
+    private fun timedByUser(ctx: Context, mediaId: String) =
+        ctx.getSharedPreferences("playmusic", Context.MODE_PRIVATE).getInt("lyoff_$mediaId", 0) != 0
+
+    /** Lời này do người dùng tự chọn (cho chính bài này hoặc cho bản khác của cùng bài) */
+    private fun pickedByUser(dir: File, o: JSONObject): Boolean =
+        dir.listFiles { f -> f.name.startsWith("m_") }.orEmpty().any { f ->
+            try {
+                val m = JSONObject(f.readText())
+                listOf("syncedLyrics", "plainLyrics").all { m.optString(it) == o.optString(it) }
+            } catch (_: Exception) { false }
+        }
+
+    /**
+     * Ghi nhớ lời đã có; nếu chưa phải lời từng chữ thì dò thêm (mỗi bài 7 ngày một lần) và đổi sang bản từng chữ của đúng bài đó.
+     * Trong lúc dò, [onInterim] nhận lời đang có để hiện trước. Không đụng tới lời người dùng tự chọn hoặc đã chỉnh sớm/trễ.
+     */
+    private fun preferByWord(
+        ctx: Context, dir: File, cache: File, mediaId: String, title: String, artist: String, durationMs: Long,
+        known: Pair<LyricsResult, JSONObject>, onInterim: (LyricsResult) -> Unit
+    ): LyricsResult {
+        fun remember(o: JSONObject) {
+            try { cache.writeText(o.toString()) } catch (_: Exception) {}
+            saveTwin(dir, title, durationMs, o)
+        }
+        val (lyrics, raw) = known
+        remember(raw)
+        if (byWord(raw) || System.currentTimeMillis() - raw.optLong("wordAt") < 7L * 86_400_000 ||
+            timedByUser(ctx, mediaId) || pickedByUser(dir, raw)) return lyrics
+        onInterim(lyrics)
+        // lỗi mạng: giữ lời đang có, lần mở sau dò lại
+        val better = try { findByWord(raw, candidates(title, artist), durationMs) } catch (_: Exception) { return lyrics }
+        // trong lúc dò, người dùng có thể vừa tự chọn lời hoặc chỉnh sớm/trễ
+        val ov = overrideFile(ctx, mediaId)
+        if (ov.exists()) try { fromJson(JSONObject(ov.readText()))?.let { return it } } catch (_: Exception) {}
+        if (better == null || timedByUser(ctx, mediaId)) {
+            remember(raw.put("wordAt", System.currentTimeMillis()))
+            return lyrics
+        }
+        remember(better.second)
+        return better.first
+    }
+
+    /** Dò trên LRCLIB bản lời từng chữ của đúng bài có lời [known]: theo tên ghi trong lời đó, rồi theo các cách hiểu tên bài */
+    private fun findByWord(known: JSONObject, cands: List<Pair<String, String>>, durationMs: Long): Pair<LyricsResult, JSONObject>? {
+        val names = LinkedHashSet<Pair<String, String>>()
+        (listOf(known.optString("artistName") to known.optString("trackName")) + cands).forEach { (a, t) ->
+            if (a.isBlank() || t.isBlank()) return@forEach
+            names += a to t
+            // "JACK - J97", "A, B", "A x B": cùng bài có thể được đăng dưới tên của một người
+            a.split(Regex("\\s+[-–xX]\\s+|\\s*[,&/]\\s*")).map { it.trim() }.filter { it.length >= 2 && it != a }.reversed().forEach { names += it to t }
+        }
+        fun gap(o: JSONObject) = if (durationMs > 0) kotlin.math.abs(o.optDouble("duration", 0.0) * 1000 - durationMs) else 0.0
+        for ((a, t) in names.take(6)) {
+            val arr = get("https://lrclib.net/api/search?track_name=${enc(t)}&artist_name=${enc(a)}")?.let { JSONArray(it) } ?: continue
+            (0 until arr.length()).map { arr.getJSONObject(it) }.filter { byWord(it) && gap(it) <= 4_000 && sameSong(known, it) }
+                .minByOrNull { gap(it) }?.let { o -> fromJson(o)?.let { return it to o } }
+        }
+        return null
+    }
+
+    /** Hai bản lời là của cùng một bài: phần lớn chữ trùng nhau và (nếu có thời gian) các dòng giống nhau lệch không quá 2 giây */
+    private fun sameSong(a: JSONObject, b: JSONObject): Boolean {
+        fun lines(o: JSONObject) = when (val r = fromJson(o)) {
+            is LyricsResult.Synced -> r.lines.map { signature(it.text) to it.timeMs }
+            is LyricsResult.Plain -> r.text.lines().map { signature(it) to -1L }
+            else -> emptyList()
+        }.filter { it.first.isNotEmpty() }
+        fun words(o: JSONObject) = when (val r = fromJson(o)) {
+            is LyricsResult.Synced -> r.lines.joinToString(" ") { it.text }
+            is LyricsResult.Plain -> r.text
+            else -> ""
+        }.split(Regex("\\s+")).map { signature(it) }.filter { it.isNotEmpty() }.toSet()
+        val wa = words(a); val wb = words(b)
+        if (wa.isEmpty() || wb.isEmpty() || wa.intersect(wb).size < 0.6 * minOf(wa.size, wb.size)) return false
+        val lb = lines(b)
+        val gaps = lines(a).filter { it.second >= 0 }.mapNotNull { (text, at) ->
+            lb.filter { it.first == text && it.second >= 0 }.minOfOrNull { kotlin.math.abs(it.second - at) }
+        }.sorted()
+        return gaps.isEmpty() || gaps[gaps.size / 2] <= 2_000
     }
 
     private const val NONE_VERSION = 2
@@ -286,7 +381,9 @@ object Lyrics {
     // ---- dùng chung lời giữa các bản của cùng một bài ----
     private fun twinFile(dir: File, title: String) = signature(title).takeIf { it.length >= 8 }?.let { File(dir, "s_" + it.hashCode().toString(16) + ".json") }
 
-    private fun saveTwin(dir: File, title: String, durationMs: Long, raw: JSONObject) {
+    /** Lời tìm tự động không thay lời dùng chung tốt hơn hoặc do người dùng chọn */
+    private fun saveTwin(dir: File, title: String, durationMs: Long, raw: JSONObject, picked: Boolean = false) {
+        if (!picked) fromTwin(dir, title, durationMs)?.second?.let { if (quality(it) > quality(raw) || pickedByUser(dir, it)) return }
         try { twinFile(dir, title)?.writeText(JSONObject().put("dur", durationMs).put("raw", raw).toString()) } catch (_: Exception) {}
     }
 
@@ -312,8 +409,6 @@ object Lyrics {
     /** Tìm trên LRCLIB theo các cách hiểu tên bài */
     private fun lookup(cands: List<Pair<String, String>>, durationMs: Long): Pair<LyricsResult, JSONObject>? {
         fun durOk(o: JSONObject) = durationMs <= 0 || kotlin.math.abs(o.optDouble("duration", 0.0) * 1000 - durationMs) < 12_000
-        // có thời gian từng chữ (chữ chạy karaoke mượt nhất)
-        fun byWord(o: JSONObject) = wordTag.containsMatchIn(o.optString("syncedLyrics"))
         var best: Pair<LyricsResult, JSONObject>? = null
         // 1) khớp chính xác (cần có tên ca sĩ)
         for ((a, t) in cands.filter { it.first.isNotBlank() }.take(4)) {
@@ -330,7 +425,8 @@ object Lyrics {
         for (q in queries.take(if (best?.first is LyricsResult.Synced) 2 else 6)) {
             val arr = get("https://lrclib.net/api/search?q=${enc(q)}")?.let { JSONArray(it) } ?: continue
             val hits = (0 until arr.length()).map { arr.getJSONObject(it) }.filter { durOk(it) && fromJson(it) != null }
-            hits.filter { byWord(it) && (durationMs <= 0 || kotlin.math.abs(it.optDouble("duration", 0.0) * 1000 - durationMs) <= 4_000) }
+            hits.filter { byWord(it) && (durationMs <= 0 || kotlin.math.abs(it.optDouble("duration", 0.0) * 1000 - durationMs) <= 4_000) &&
+                    best.let { b -> b == null || sameSong(b.second, it) } }
                 .minByOrNull { kotlin.math.abs(it.optDouble("duration", 0.0) * 1000 - durationMs) }?.let { return fromJson(it)!! to it }
             if (best?.first is LyricsResult.Synced) continue
             hits.sortedWith(compareBy(

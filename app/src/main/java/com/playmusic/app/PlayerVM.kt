@@ -979,7 +979,10 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
             lyricsLoading = true
             try {
                 val dur = if (durationMs > 0) durationMs else (currentLocalSong()?.durationMs ?: 0L)
-                val r = Lyrics.find(ctx, key, title, artist, dur, currentYtId(), force)
+                val r = Lyrics.find(ctx, key, title, artist, dur, currentYtId(), force) { have ->
+                    // hiện ngay lời đang có trong lúc dò bản theo từng chữ
+                    viewModelScope.launch { if (lyricsKey == key && lyrics == null) { lyrics = have; lyricsLoading = false } }
+                }
                 if (lyricsKey == key) lyrics = r
             } catch (e: Exception) {
                 if (lyricsKey == key) lyricsError = "Không tải được lời (kiểm tra mạng)"
