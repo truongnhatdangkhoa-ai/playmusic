@@ -17,7 +17,8 @@ def log(s): print(s, flush=True); rep.append(s)
 def pid(): return shell(f"pidof {PKG}").strip()
 def fatal():
     out = sh("logcat", "-d", "-b", "crash")
-    return out if PKG in out else ""
+    # chỉ tính lỗi của chính tiến trình app (yt-dlp là chương trình ARM, không chạy được trên máy ảo x86)
+    return out if re.search(r"FATAL EXCEPTION[\s\S]{0,200}Process: " + re.escape(PKG), out) or f">>> {PKG} <<<" in out else ""
 n = [0]
 def shot(name):
     n[0] += 1
@@ -39,11 +40,11 @@ def step(name, fn, critical=False):
     if c:
         log("CRASH trong bước: " + name + "\n" + c[-5000:]); hard.append("crash: " + name)
         sh("logcat", "-b", "crash", "-c"); start()
-def find(t, tries=14):
+def find(t, tries=40):
     """cuộn xuống tới khi thấy chữ"""
     for _ in range(tries):
         if d(textContains=t).exists and d(textContains=t)[0].info["bounds"]["bottom"] < 1650: return
-        d.swipe(540, 1450, 540, 800, 0.25); time.sleep(0.6)
+        d.swipe(540, 1450, 540, 950, 0.9); time.sleep(0.5)
     raise AssertionError(f"cuộn không thấy '{t}'")
 def start():
     shell(f"am start -W -n {PKG}/.MainActivity"); time.sleep(6)
@@ -115,7 +116,7 @@ step("Android Auto: khai báo", t_auto)
 def t_beat():
     """tách beat thật trong lúc app ở ngoài màn hình"""
     tap("Karaoke", exact=True); tap("Trên máy", exact=True); time.sleep(1); shot("kara_local")
-    y = d(textContains="Bai Thu Ba")[0].info["bounds"]; my = (y["top"] + y["bottom"]) // 2
+    assert d(textContains="Bai Thu Ba").wait(timeout=15); y = d(textContains="Bai Thu Ba")[0].info["bounds"]; my = (y["top"] + y["bottom"]) // 2
     btn = min((b for b in d(description="Tùy chọn")), key=lambda b: abs((b.info["bounds"]["top"] + b.info["bounds"]["bottom"]) // 2 - my))
     btn.click(); time.sleep(1); tap("Tạo beat AI"); time.sleep(2); d.press("home"); time.sleep(3)
     assert "WorkService" in shell(f"dumpsys activity services {PKG}"), "dịch vụ nền không chạy"
@@ -132,14 +133,14 @@ def ytsearch(q):
     shell(f"am force-stop {PKG}"); start(); tap("YouTube", exact=True); time.sleep(3); e = d(className="android.widget.EditText")
     e.click(); e.set_text(q); d.press("enter"); time.sleep(10); d.press("back") if d(packageName="com.google.android.inputmethod.latin").exists else None; time.sleep(1)
 def t_cache():
-    ytsearch("https://www.youtube.com/watch?v=jNQXAC9IVRw"); shot("yt_result"); tap("Me at the zoo"); time.sleep(11); shot("yt_play"); a = media()
-    tap("Me at the zoo"); time.sleep(4); d(textContains="Me at the zoo")[-1].click(); time.sleep(2); shot("yt_replay")
-    t = d.dump_hierarchy(); assert "Đã nhớ trên máy" in t, f"không phát từ bộ nhớ tạm; lần 1 {a}; " + " ".join(re.findall(r"[^\"]*lấy link[^\"]*", t)); return str(media())
+    ytsearch("me at the zoo"); shot("yt_result"); d(textContains="Nghe thử")[0].click(); time.sleep(11); shot("yt_play"); a = media()
+    d(textContains="Nghe thử")[0].click(); time.sleep(4); b = media(); d.click(300, 1900); time.sleep(2); shot("yt_replay")
+    t = d.dump_hierarchy(); assert "Đã nhớ trên máy" in t, f"không phát từ bộ nhớ tạm; lần 1 {a}, lần 2 {b}; " + " ".join(re.findall(r"[^\"]*(?:lấy link|thất bại|Không)[^\"]*", t)); return str(b)
 if FULL: step("YouTube: nghe lại từ bộ nhớ tạm", t_cache)
 def t_pip():
-    ytsearch("big buck bunny"); shot("yt_search")
-    tap("Xem video"); time.sleep(14); shot("video"); d.press("home"); time.sleep(4); shot("pip")
-    w = shell("dumpsys activity activities"); assert "pinned" in w, "không vào chế độ thu nhỏ"; start(); shot("pip_back"); assert has("Chất lượng"), "không trở lại màn hình video"
+    ytsearch("big buck bunny"); d(description="Tùy chọn")[0].click(); time.sleep(1); tap("Xem video"); time.sleep(16); shot("video")
+    d.press("home"); time.sleep(4); shot("pip"); w = shell("dumpsys activity activities"); pinned = "pinned" in w
+    start(); shot("pip_back"); assert pinned, "không vào chế độ thu nhỏ"; assert has("Chất lượng"), "không trở lại màn hình video"
 if FULL: step("Video thu nhỏ ngoài app", t_pip)
 def t_bg():
     d.press("home"); time.sleep(3); assert pid(); shell(f"am start -n {PKG}/.MainActivity"); time.sleep(3); assert pid(); shot("back_again")
