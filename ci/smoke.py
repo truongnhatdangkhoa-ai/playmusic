@@ -9,7 +9,7 @@ os.makedirs("shots", exist_ok=True)
 rep = []; hard = []
 
 def sh(*a, check=False):
-    r = subprocess.run(["adb", *a], capture_output=True, text=True)
+    r = subprocess.run(["adb", *a], capture_output=True, text=True, errors="replace")
     if check and r.returncode: raise RuntimeError(r.stdout + r.stderr)
     return r.stdout + r.stderr
 def shell(c): return sh("shell", c)
@@ -154,7 +154,7 @@ def t_inst():
     import glob
     c = f"/data/data/{PKG}/cache"; own = shell(f"stat -c %u:%g {c}").strip(); sh("push", "ci/media/clip.mp4", f"{c}/clip.mp4"); shell(f"chown {own} {c}/clip.mp4; restorecon {c}/clip.mp4")
     f = glob.glob("testapk/**/*.apk", recursive=True)[0]; r = sh("install", "-r", "-g", "-t", f); assert "Success" in r, r
-    shell(f"am force-stop {PKG}"); p = subprocess.Popen(["adb", "shell", f"am instrument -w {PKG}.test/androidx.test.runner.AndroidJUnitRunner"], stdout=subprocess.PIPE, text=True)
+    shell(f"am force-stop {PKG}"); p = subprocess.Popen(["adb", "shell", f"am instrument -w {PKG}.test/androidx.test.runner.AndroidJUnitRunner"], stdout=subprocess.PIPE, text=True, errors="replace")
     t0 = time.time(); pressed = False
     while p.poll() is None and time.time() - t0 < 240:
         if not pressed and "PIP_READY" in shell("logcat -d -s InstTest"): shell("input keyevent 3"); pressed = True; time.sleep(3); shot("pip")
