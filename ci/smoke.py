@@ -63,7 +63,7 @@ def t_tabs():
 step("Mở 5 tab", t_tabs, True)
 def t_play():
     tap("Thư viện", exact=True); tap("Bai Thu Mot"); time.sleep(4); a = media(); time.sleep(2); b = media()
-    assert b[1] > a[1] or b[0] == "PLAYING" or b[0] == "3", (a, b); shot("playing"); return f"{a} -> {b}"
+    assert b[0] == "PLAYING", (a, b); shot("playing"); return f"{a} -> {b}"
 step("Phát nhạc trên máy", t_play, True)
 def t_speed():
     d(textContains="Bai Thu Mot")[-1].click() if d(textContains="Bai Thu Mot").count > 1 else tap("Bai Thu Mot")
@@ -87,8 +87,10 @@ def t_kara():
     shell(f"""echo '{{"id":"local:{sid}","title":"Bai Thu Mot","artist":"CI","yt":""}}' > {base}/local_{sid}.json""")
     shell(f"chown -R {own} {base}; restorecon -R {base}")
     shell(f"am force-stop {PKG}"); start(); tap("Karaoke", exact=True); tap("Beat (1)"); shot("beats"); tap("Hát", exact=True); time.sleep(3); shot("karaoke")
-    assert has("Beat AI"); tap("Tăng tông", exact=True); tap("Tăng tông", exact=True); assert has("+2"); tap("Lời sớm hơn", exact=True); shot("karaoke_tone")
-    s = media(); time.sleep(2); e = media(); assert e[1] > s[1], (s, e); return f"{s} -> {e}"
+    assert has("Beat AI"), "không có nút Beat AI"
+    tap("Tăng tông", exact=True); tap("Tăng tông", exact=True); tap("Lời sớm hơn", exact=True); time.sleep(1); shot("karaoke_tone")
+    t = d.dump_hierarchy(); assert "+2" in t, "tông không đổi"; assert "0.3s" in t or "0,3s" in t or "0.2s" in t, "lời không đổi"
+    s = media(); assert s[0] == "PLAYING", s; return s
 step("Karaoke: beat, đổi tông, chỉnh lời", t_kara)
 def t_rec():
     tap("Thu âm", exact=True); shot("record_dialog"); tap("Thu từ đầu bài"); time.sleep(7); assert has("Đang thu"); shot("recording")
@@ -118,6 +120,14 @@ def t_safe():
     tap("Thử mở lại app"); assert has("Trang chủ", 20), "không quay lại được"; shot("safe_back")
 step("Chế độ an toàn", t_safe, True)
 open("shots/report.txt", "w").write("\n".join(rep))
+# nhánh thử: in ảnh nhỏ vào nhật ký để xem từ xa
+if os.environ.get("SHOTS_IN_LOG"):
+    import base64, glob, io
+    from PIL import Image
+    for f in sorted(glob.glob("shots/*.png")):
+        im = Image.open(f).convert("RGB"); im.thumbnail((400, 900)); b = io.BytesIO(); im.save(b, "JPEG", quality=72)
+        e = base64.b64encode(b.getvalue()).decode()
+        for i in range(0, len(e), 3000): print("IMG|" + os.path.basename(f) + "|" + e[i:i + 3000])
 open("shots/logcat.txt", "w").write(sh("logcat", "-d", "-t", "4000"))
 print("\n===== KẾT QUẢ =====\n" + "\n".join(rep))
 if hard: print("LỖI NẶNG:", hard); sys.exit(1)

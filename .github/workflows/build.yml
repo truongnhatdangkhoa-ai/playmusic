@@ -55,9 +55,11 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - run: pip install uiautomator2
+      - run: pip install uiautomator2 pillow
 
       - name: Mở thử app
+        env:
+          SHOTS_IN_LOG: ${{ github.ref != 'refs/heads/main' && '1' || '' }}
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
