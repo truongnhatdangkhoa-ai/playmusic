@@ -55,6 +55,7 @@ def media():
     return (m.group(1), int(m.group(3)), float(m.group(4))) if m else (None, 0, 0)
 
 sh("root"); time.sleep(3); sh("wait-for-device")
+shell("settings put global hide_error_dialogs 1"); time.sleep(25)  # chờ máy ảo ổn định, ẩn hộp báo treo của launcher
 for i in (1, 2, 3): sh("push", f"ci/media/song{i}.m4a", f"/sdcard/Music/song{i}.m4a")
 shell("content call --uri content://media --method scan_volume --arg external_primary"); time.sleep(4)
 print(sh("install", "-r", "-g", "PlayMusic.apk"))
@@ -152,6 +153,7 @@ def t_safe():
     shell(f"am start -W -n {PKG}/.MainActivity"); assert has("chế độ an toàn", 10); shot("safe_mode"); tap("Kiểm tra và tải bản cập nhật"); time.sleep(6); shot("safe_update")
     tap("Thử mở lại app"); assert has("Trang chủ", 20), "không quay lại được"; shot("safe_back")
 step("Chế độ an toàn", t_safe, True)
+if f"ANR in {PKG}" in sh("logcat", "-d"): log("CẢNH BÁO: app từng bị treo (ANR)"); hard.append("ANR")
 open("shots/report.txt", "w").write("\n".join(rep))
 # nhánh thử: in ảnh nhỏ vào nhật ký để xem từ xa
 if os.environ.get("SHOTS_IN_LOG"):
