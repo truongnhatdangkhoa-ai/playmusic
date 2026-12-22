@@ -113,8 +113,13 @@ class MainActivity : ComponentActivity() {
             // Android 12+: tự thu nhỏ khi vuốt về màn hình chính
             LaunchedEffect(vm.videoPlaying, vm.videoItem, vm.pipOn) { updatePipParams() }
             PlayMusicTheme(dark) {
-                AppRoot(vm)
-                if (vm.inPip) PipVideo(vm)
+                // màu chữ mặc định cho các màn hình phủ (Đang phát, Lời, Video): không có dòng này chữ sẽ đen trên nền tối
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.material3.LocalContentColor provides androidx.compose.material3.MaterialTheme.colorScheme.onBackground
+                ) {
+                    AppRoot(vm)
+                    if (vm.inPip) PipVideo(vm)
+                }
             }
         }
     }

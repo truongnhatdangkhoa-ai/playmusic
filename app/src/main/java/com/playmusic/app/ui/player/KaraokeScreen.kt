@@ -128,7 +128,7 @@ fun KaraokeScreen(vm: PlayerVM, onClose: () -> Unit) {
             }
             if (vm.karaokeMode == 2) Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Lọc thêm giọng còn sót", color = Color.White, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                Switch(checked = vm.beatExtra, onCheckedChange = { vm.setBeatExtraPref(it) },
+                Switch(checked = vm.beatExtra, enabled = !vm.recording, onCheckedChange = { vm.setBeatExtraPref(it) },
                     colors = SwitchDefaults.colors(checkedTrackColor = PmPrimary))
             }
             // ---- tạo beat AI ----
@@ -189,7 +189,7 @@ fun KaraokeScreen(vm: PlayerVM, onClose: () -> Unit) {
             else Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Stepper("Tông", if (vm.semitone == 0) "Gốc" else "%+d".format(vm.semitone), "Hạ tông", "Tăng tông", Modifier.weight(1f),
                     { vm.changeSemitone(0) }, { vm.changeSemitone(-1) }, { vm.changeSemitone(1) })
-                Stepper("Lời", if (vm.lyricOffset == 0) "Chuẩn" else "%+.1fs".format(vm.lyricOffset / 1000f), "Lời trễ hơn", "Lời sớm hơn", Modifier.weight(1f),
+                Stepper("Lời", if (vm.lyricOffset == 0) "Chuẩn" else "%+.2fs".format(vm.lyricOffset / 1000f), "Lời trễ hơn", "Lời sớm hơn", Modifier.weight(1f),
                     { vm.changeLyricOffset(0) }, { vm.changeLyricOffset(-250) }, { vm.changeLyricOffset(250) })
                 Box(Modifier.size(52.dp).clip(CircleShape).background(Color(0xFFE53950).copy(alpha = if (vm.karaokeMode == 2) 1f else 0.35f))
                     .clickable { if (vm.karaokeMode == 2) askRecord = true else vm.status = "Thu âm cần Beat AI: hãy tạo beat rồi chọn Beat AI" },

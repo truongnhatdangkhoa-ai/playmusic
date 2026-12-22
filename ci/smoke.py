@@ -4,6 +4,7 @@ Các chức năng khác được thử và ghi kết quả vào shots/report.txt
 import os, re, subprocess, sys, time, traceback
 import uiautomator2 as u2
 PKG = "com.playmusic.app"
+FULL = bool(os.environ.get("SHOTS_IN_LOG"))
 os.makedirs("shots", exist_ok=True)
 rep = []; hard = []
 
@@ -38,6 +39,12 @@ def step(name, fn, critical=False):
     if c:
         log("CRASH trong bước: " + name + "\n" + c[-5000:]); hard.append("crash: " + name)
         sh("logcat", "-b", "crash", "-c"); start()
+def find(t, tries=14):
+    """cuộn xuống tới khi thấy chữ"""
+    for _ in range(tries):
+        if d(textContains=t).exists and d(textContains=t)[0].info["bounds"]["bottom"] < 1650: return
+        d.swipe(540, 1450, 540, 800, 0.25); time.sleep(0.6)
+    raise AssertionError(f"cuộn không thấy '{t}'")
 def start():
     shell(f"am start -W -n {PKG}/.MainActivity"); time.sleep(6)
 def media():
@@ -72,10 +79,10 @@ def t_speed():
 step("Tốc độ phát 1.5x", t_speed)
 def t_set():
     d.press("back"); time.sleep(1); tap("Cài đặt", exact=True)
-    d(scrollable=True).scroll.to(textContains="Cân bằng âm lượng"); tap("Cân bằng âm lượng")
-    d(scrollable=True).scroll.to(text="4 giây"); shot("settings_quality"); tap("4 giây", exact=True)
-    d(scrollable=True).scroll.to(textContains="Nhớ tạm nhạc"); time.sleep(1); shot("settings_cache")
-    d(scrollable=True).scroll.to(textContains="Nhật ký lỗi"); shot("settings_crash"); time.sleep(3); assert pid()
+    find("Cân bằng âm lượng"); tap("Cân bằng âm lượng")
+    find("4 giây"); shot("settings_quality"); tap("4 giây", exact=True)
+    find("Nhớ tạm nhạc"); time.sleep(1); shot("settings_cache")
+    find("Nhật ký lỗi"); shot("settings_crash"); time.sleep(3); assert pid()
 step("Cài đặt mới (cân bằng, chuyển mượt, bộ nhớ tạm)", t_set)
 
 # đặt sẵn một beat để thử hát và thu âm (máy ảo không chạy được mô hình tách giọng đủ nhanh)
@@ -89,7 +96,7 @@ def t_kara():
     shell(f"am force-stop {PKG}"); start(); tap("Karaoke", exact=True); tap("Beat (1)"); shot("beats"); tap("Hát", exact=True); time.sleep(3); shot("karaoke")
     assert has("Beat AI"), "không có nút Beat AI"
     tap("Tăng tông", exact=True); tap("Tăng tông", exact=True); tap("Lời sớm hơn", exact=True); time.sleep(1); shot("karaoke_tone")
-    t = d.dump_hierarchy(); assert "+2" in t, "tông không đổi"; assert "0.3s" in t or "0,3s" in t or "0.2s" in t, "lời không đổi"
+    t = d.dump_hierarchy(); assert "+2" in t, "tông không đổi"; assert "0.25s" in t or "0,25s" in t, "lời không đổi"
     s = media(); assert s[0] == "PLAYING", s; return s
 step("Karaoke: beat, đổi tông, chỉnh lời", t_kara)
 def t_rec():
@@ -105,10 +112,35 @@ step("Lưu beat ra thư mục Nhạc", t_export)
 def t_auto():
     q = shell("dumpsys package " + PKG); assert "MediaBrowserService" in q; return "dịch vụ duyệt nhạc đã khai báo"
 step("Android Auto: khai báo", t_auto)
-def t_yt():
-    tap("YouTube", exact=True); time.sleep(12); shot("youtube"); e = d(className="android.widget.EditText")
-    e.click(); e.set_text("nhac piano"); d.press("enter"); time.sleep(12); shot("youtube_search")
-step("YouTube (có thể bị chặn trên máy chủ CI)", t_yt)
+def t_beat():
+    """tách beat thật trong lúc app ở ngoài màn hình"""
+    tap("Karaoke", exact=True); tap("Trên máy", exact=True); time.sleep(1); shot("kara_local")
+    y = d(textContains="Bai Thu Ba")[0].info["bounds"]; my = (y["top"] + y["bottom"]) // 2
+    btn = min((b for b in d(description="Tùy chọn")), key=lambda b: abs((b.info["bounds"]["top"] + b.info["bounds"]["bottom"]) // 2 - my))
+    btn.click(); time.sleep(1); tap("Tạo beat AI"); time.sleep(2); d.press("home"); time.sleep(3)
+    assert "WorkService" in shell(f"dumpsys activity services {PKG}"), "dịch vụ nền không chạy"
+    d.open_notification(); time.sleep(2); shot("beat_notification"); d.press("back"); shell(f"am kill {PKG}")
+    t0 = time.time()
+    while time.time() - t0 < 420:
+        if len([l for l in shell(f"ls /data/data/{PKG}/files/karaoke").split() if l.endswith(".m4a")]) >= 2: break
+        time.sleep(5)
+    else: raise AssertionError("chưa xong sau 7 phút: " + shell(f"ls -la /data/data/{PKG}/files/karaoke /data/data/{PKG}/files/karaoke-model"))
+    took = int(time.time() - t0); time.sleep(3); assert "WorkService" not in shell(f"dumpsys activity services {PKG}"), "dịch vụ nền không tự tắt"
+    d.open_notification(); time.sleep(2); shot("beat_done"); d.press("back"); start(); return f"{took} giây"
+if FULL: step("Tách beat khi app chạy nền", t_beat)
+def ytsearch(q):
+    shell(f"am force-stop {PKG}"); start(); tap("YouTube", exact=True); time.sleep(3); e = d(className="android.widget.EditText")
+    e.click(); e.set_text(q); d.press("enter"); time.sleep(10); d.press("back") if d(packageName="com.google.android.inputmethod.latin").exists else None; time.sleep(1)
+def t_cache():
+    ytsearch("https://www.youtube.com/watch?v=jNQXAC9IVRw"); shot("yt_result"); tap("Me at the zoo"); time.sleep(11); shot("yt_play"); a = media()
+    tap("Me at the zoo"); time.sleep(4); d(textContains="Me at the zoo")[-1].click(); time.sleep(2); shot("yt_replay")
+    t = d.dump_hierarchy(); assert "Đã nhớ trên máy" in t, f"không phát từ bộ nhớ tạm; lần 1 {a}; " + " ".join(re.findall(r"[^\"]*lấy link[^\"]*", t)); return str(media())
+if FULL: step("YouTube: nghe lại từ bộ nhớ tạm", t_cache)
+def t_pip():
+    ytsearch("big buck bunny"); shot("yt_search")
+    tap("Xem video"); time.sleep(14); shot("video"); d.press("home"); time.sleep(4); shot("pip")
+    w = shell("dumpsys activity activities"); assert "pinned" in w, "không vào chế độ thu nhỏ"; start(); shot("pip_back"); assert has("Chất lượng"), "không trở lại màn hình video"
+if FULL: step("Video thu nhỏ ngoài app", t_pip)
 def t_bg():
     d.press("home"); time.sleep(3); assert pid(); shell(f"am start -n {PKG}/.MainActivity"); time.sleep(3); assert pid(); shot("back_again")
 step("Ra ngoài rồi mở lại", t_bg, True)
