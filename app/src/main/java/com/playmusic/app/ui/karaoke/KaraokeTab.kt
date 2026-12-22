@@ -89,7 +89,7 @@ fun KaraokeTab(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
                         TextButton(onClick = { vm.cancelBeat() }) { Text("Hủy") }
                     }
                     LinearProgressIndicator(progress = { vm.karaokeProgress }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
-                    Text(if (vm.beatSaving) "Đã tách xong, có thể hát ngay. Beat đang được lưu ngầm." else "Giữ app mở trong lúc tách. Máy có thể ấm lên.", color = cs.onSurfaceVariant,
+                    Text(if (vm.beatSaving) "Đã tách xong, có thể hát ngay. Beat đang được lưu ngầm." else "Bạn có thể tắt màn hình hoặc dùng app khác. Máy có thể ấm lên.", color = cs.onSurfaceVariant,
                         style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 6.dp))
                 }
             }
@@ -171,7 +171,16 @@ fun KaraokeTab(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
                                 maxLines = 1, overflow = TextOverflow.Ellipsis, color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                         }
                         IconButton(onClick = { vm.playBeat(b) }) { Icon(Icons.Rounded.Mic, "Hát", tint = cs.primary) }
-                        IconButton(onClick = { vm.recreateBeat(b) }, enabled = vm.karaokeTitle == null) { Icon(Icons.Rounded.Refresh, "Tạo lại beat") }
+                        Box {
+                            var more by remember { mutableStateOf(false) }
+                            IconButton(onClick = { more = true }) { Icon(Icons.Rounded.MoreVert, "Tùy chọn beat") }
+                            DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                                DropdownMenuItem(text = { Text("Lưu vào thư mục Nhạc") }, leadingIcon = { Icon(Icons.Rounded.SaveAlt, null) },
+                                    onClick = { more = false; vm.exportBeat(b) })
+                                DropdownMenuItem(text = { Text("Tạo lại beat") }, leadingIcon = { Icon(Icons.Rounded.Refresh, null) },
+                                    enabled = vm.karaokeTitle == null, onClick = { more = false; vm.recreateBeat(b) })
+                            }
+                        }
                         IconButton(onClick = { confirmDel = b }) { Icon(Icons.Rounded.DeleteOutline, "Xóa beat", tint = cs.error) }
                     }
                 }

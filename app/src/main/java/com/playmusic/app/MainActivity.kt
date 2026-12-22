@@ -79,11 +79,25 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
-        handleIntent(intent)
+        if (ready) handleIntent(intent)
     }
+
+    private val pipReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context?, i: android.content.Intent?) { vm.toggleVideoPlay() }
+    }
+    private var ready = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // lỗi liên tiếp lúc mở: chuyển sang chế độ an toàn, không đụng tới phần chính của app
+        if (CrashGuard.needSafeMode(this)) {
+            startActivity(android.content.Intent(this, SafeActivity::class.java))
+            finish()
+            return
+        }
+        CrashGuard.watchStable(this)
+        ready = true
+        ContextCompat.registerReceiver(this, pipReceiver, android.content.IntentFilter(PIP_TOGGLE), ContextCompat.RECEIVER_NOT_EXPORTED)
         handleIntent(intent)
         setContent {
             val dark = when (vm.themeMode) {
@@ -96,9 +110,67 @@ class MainActivity : ComponentActivity() {
                 val style = if (dark) SystemBarStyle.dark(t) else SystemBarStyle.light(t, t)
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
-            PlayMusicTheme(dark) { AppRoot(vm) }
+            // Android 12+: tự thu nhỏ khi vuốt về màn hình chính
+            LaunchedEffect(vm.videoPlaying, vm.videoItem, vm.pipOn) { updatePipParams() }
+            PlayMusicTheme(dark) {
+                AppRoot(vm)
+                if (vm.inPip) PipVideo(vm)
+            }
         }
     }
+
+    // ---- Video thu nhỏ ngoài app ----
+    private val canPip get() = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+    private fun wantPip() = ready && canPip && vm.pipOn && vm.videoItem != null && vm.videoPlaying
+
+    private fun pipParams(): android.app.PictureInPictureParams {
+        val size = vm.videoPlayer?.videoSize
+        val ratio = if (size != null && size.width > 0 && size.height > 0) size.width.toFloat() / size.height else 16f / 9f
+        val b = android.app.PictureInPictureParams.Builder()
+            .setAspectRatio(android.util.Rational((ratio.coerceIn(0.45f, 2.3f) * 1000).toInt(), 1000))
+            .setActions(listOf(android.app.RemoteAction(
+                android.graphics.drawable.Icon.createWithResource(this,
+                    if (vm.videoPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play),
+                "Phát/Tạm dừng", "Phát/Tạm dừng",
+                android.app.PendingIntent.getBroadcast(this, 9, android.content.Intent(PIP_TOGGLE).setPackage(packageName),
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE))))
+        if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(wantPip())
+        return b.build()
+    }
+
+    private fun updatePipParams() {
+        if (canPip) try { setPictureInPictureParams(pipParams()) } catch (_: Exception) {}
+    }
+
+    fun enterPip() {
+        if (ready && canPip && vm.videoItem != null) try { enterPictureInPictureMode(pipParams()) } catch (_: Exception) {}
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT < 31 && wantPip()) enterPip()
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        if (!ready) return
+        vm.inPip = isInPictureInPictureMode
+        // người dùng bấm X để đóng khung nhỏ: dừng video
+        if (!isInPictureInPictureMode && lifecycle.currentState == androidx.lifecycle.Lifecycle.State.CREATED) vm.videoPlayer?.pause()
+    }
+
+    override fun onStart() { super.onStart(); BgWork.visible = true }
+    override fun onStop() {
+        super.onStop()
+        BgWork.visible = false
+        if (ready && vm.recording && !isChangingConfigurations) vm.stopRecording()
+    }
+    override fun onDestroy() {
+        if (ready) unregisterReceiver(pipReceiver)
+        super.onDestroy()
+    }
+
+    companion object { private const val PIP_TOGGLE = "com.playmusic.app.PIP_TOGGLE" }
 }
 
 private fun requiredPermissions(): Array<String> = when {
@@ -141,6 +213,15 @@ fun AppRoot(vm: PlayerVM) {
             vm.status = null
         }
     }
+    // lần trước app bị lỗi tự đóng: báo một lần, cho sao chép lỗi
+    var crashed by remember { mutableStateOf(CrashGuard.takeUnseen(ctx)) }
+    if (crashed) AlertDialog(
+        onDismissRequest = { crashed = false },
+        title = { Text("Lần trước app bị lỗi") },
+        text = { Text("App đã tự ghi lại lỗi. Bấm \"Sao chép lỗi\" rồi dán vào tin nhắn để gửi đi. Xem lại lúc khác trong Cài đặt, mục Nhật ký lỗi.") },
+        confirmButton = { TextButton(onClick = { CrashGuard.copy(ctx); vm.status = "Đã sao chép lỗi"; crashed = false }) { Text("Sao chép lỗi") } },
+        dismissButton = { TextButton(onClick = { crashed = false }) { Text("Bỏ qua") } }
+    )
     // phục hồi sao lưu xong: khởi động lại app để nạp dữ liệu mới
     LaunchedEffect(vm.restartNeeded) {
         if (vm.restartNeeded) {

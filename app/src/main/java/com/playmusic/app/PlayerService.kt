@@ -23,7 +23,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
+import androidx.media3.session.MediaLibraryService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -32,8 +32,9 @@ import kotlinx.coroutines.flow.StateFlow
  * chiếm âm thanh) nhạc tự tạm dừng, và tự phát lại khi cuộc gọi kết thúc.
  */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-class PlayerService : MediaSessionService() {
-    private var session: MediaSession? = null
+class PlayerService : MediaLibraryService() {
+    private var session: MediaLibrarySession? = null
+    private var tree: MusicTree? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -45,10 +46,11 @@ class PlayerService : MediaSessionService() {
                 enableAudioTrackPlaybackParams: Boolean
             ): androidx.media3.exoplayer.audio.AudioSink =
                 androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
-                    .setAudioProcessors(arrayOf(KaraokeProcessor()))
+                    .setAudioProcessors(arrayOf(KaraokeProcessor(), LevelProcessor()))
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .build()
         }
+        LevelProcessor.enabled = getSharedPreferences("playmusic", MODE_PRIVATE).getBoolean("level_on", false)
         val player = ExoPlayer.Builder(this, renderers)
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -59,7 +61,7 @@ class PlayerService : MediaSessionService() {
             )
             .setHandleAudioBecomingNoisy(true)
             .setMediaSourceFactory(
-                androidx.media3.exoplayer.source.DefaultMediaSourceFactory(YtRequest.factory(this))
+                androidx.media3.exoplayer.source.DefaultMediaSourceFactory(MediaCache.factory(this, YtRequest.factory(this)))
             )
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
@@ -67,7 +69,9 @@ class PlayerService : MediaSessionService() {
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        session = MediaSession.Builder(this, player).setSessionActivity(open).build()
+        val t = MusicTree(this).also { tree = it }
+        session = MediaLibrarySession.Builder(this, player, t).setSessionActivity(open).build()
+        VolumeCtl.attach(this, player)
         SleepTimer.attach(player)
         // phiên âm thanh riêng để gắn Equalizer
         val sessionId = C.generateAudioSessionIdV21(this)
@@ -90,7 +94,7 @@ class PlayerService : MediaSessionService() {
             private set
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val p = session?.player
@@ -102,6 +106,8 @@ class PlayerService : MediaSessionService() {
         AudioFx.release()
         PlayerWidget.update(this, null, null, false)
         SleepTimer.detach()
+        VolumeCtl.detach()
+        tree?.release()
         session?.run {
             player.release()
             release()
@@ -156,7 +162,7 @@ object SleepTimer {
                 cancel()
             } else {
                 _remaining.value = left
-                if (fade && left < FADE_MS) player?.volume = (left.toFloat() / FADE_MS).coerceIn(0.05f, 1f)
+                if (fade && left < FADE_MS) VolumeCtl.sleep = (left.toFloat() / FADE_MS).coerceIn(0.05f, 1f)
                 handler.postDelayed(this, if (fade && left < FADE_MS) 250 else 1000)
             }
         }
@@ -201,6 +207,6 @@ object SleepTimer {
         _tracksLeft.value = null
         fade = false
         player?.pauseAtEndOfMediaItems = false
-        player?.volume = 1f
+        VolumeCtl.sleep = 1f
     }
 }

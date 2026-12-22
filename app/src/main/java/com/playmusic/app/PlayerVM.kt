@@ -379,13 +379,13 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         search()
     }
     var searchError by mutableStateOf<String?>(null)
-    val downloads = mutableStateMapOf<String, Float>() // 0..100 đang tải, -1 đã xong
+    val downloads get() = BgWork.downloads // 0..100 đang tải, -1 đã xong
     var loadingStream by mutableStateOf<String?>(null)
     var videoItem by mutableStateOf<YtItem?>(null)
     var videoQuality by mutableIntStateOf(prefs.getInt("video_q", 480))
         private set
     /** Tiến độ tải video theo mã bài: 0..100, -1 đã xong */
-    val videoDownloads = mutableStateMapOf<String, Float>()
+    val videoDownloads get() = BgWork.videoDownloads
 
     fun downloadVideo(item: YtItem) {
         val cur = videoDownloads[item.id]
@@ -393,15 +393,19 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         videoDownloads[item.id] = 0f
         val q = videoQuality
         status = "Đang tải video ${q}p: ${item.title}"
-        viewModelScope.launch {
+        val c = ctx
+        val task = "video:${item.id}"
+        BgWork.run(c, task, "Tải video: ${item.title}") {
             try {
-                val label = VideoDownloader.download(ctx, item, q) { videoDownloads[item.id] = it }
-                videoDownloads[item.id] = -1f
-                status = "Đã tải video ($label) vào Movies/PlayMusic"
+                val label = VideoDownloader.download(c, item, q) { BgWork.videoDownloads[item.id] = it; BgWork.progress(task, it / 100f) }
+                BgWork.videoDownloads[item.id] = -1f
+                BgWork.report(c, "Đã tải video ($label) vào Movies/PlayMusic")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                BgWork.videoDownloads.remove(item.id)
             } catch (e: Exception) {
-                videoDownloads.remove(item.id)
+                BgWork.videoDownloads.remove(item.id)
                 NewPipeSource.forget(item.id)
-                status = "Tải video thất bại: ${e.message?.take(120)}"
+                BgWork.report(c, "Tải video thất bại: ${e.message?.take(120)}")
             }
         }
     }
@@ -534,7 +538,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         val token = SessionToken(app, ComponentName(app, PlayerService::class.java))
         val future = MediaController.Builder(app, token).buildAsync()
         future.addListener({
-            val c = future.get()
+            val c = try { future.get() } catch (e: Exception) { status = "Không khởi động được trình phát: ${e.message?.take(80)}"; return@addListener }
             controller = c
             c.shuffleModeEnabled = prefs.getBoolean("shuffle", false)
             c.repeatMode = prefs.getInt("repeat", Player.REPEAT_MODE_OFF)
@@ -581,6 +585,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
                     if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
                         player.currentMediaItem?.mediaId?.let { pushRecent(it) }
                         onKaraokeTransition()
+                        applyPlayback()
                     }
                     if (events.containsAny(
                             Player.EVENT_MEDIA_ITEM_TRANSITION,
@@ -591,6 +596,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
                 }
             })
             sync(true)
+            applyPlayback()
             tryRestore()
         }, ContextCompat.getMainExecutor(app))
 
@@ -763,7 +769,13 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
             loadInfo = "Đang lấy link…"
             val t0 = android.os.SystemClock.elapsedRealtime()
             try {
-                val url = if (useYtdlp) {
+                val saved = if (useYtdlp || reason != null) null else withContext(Dispatchers.IO) { MediaCache.completeUrl(ctx, item.id) }
+                // bài đã nhớ tạm mà phát lỗi: bỏ bản nhớ, lấy lại từ mạng
+                if (reason != null) withContext(Dispatchers.IO) { MediaCache.forget(ctx, item.id) }
+                val url = if (saved != null) {
+                    ytSource = "Đã nhớ trên máy"
+                    saved
+                } else if (useYtdlp) {
                     ytSource = "yt-dlp" + (reason?.let { " (NewPipe lỗi: $it)" } ?: "")
                     YouTube.streamUrlYtdlp(ctx, item)
                 } else {
@@ -781,6 +793,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
                 }
                 ytResolveMs = (if (reason == null) 0L else ytResolveMs) + android.os.SystemClock.elapsedRealtime() - t0
                 loadInfo = "$ytSource · lấy link ${sec(ytResolveMs)} · đang tải đệm…"
+                if (saved == null) MediaCache.remember(ctx, item.id, url)
                 controller?.apply {
                     setMediaItem(item.toMediaItem(url))
                     prepare()
@@ -1019,27 +1032,25 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         prefs.edit().putBoolean("beat_extra", on).apply()
         if (karaokeMode == 2) KaraokeProcessor.enabled = on
     }
-    var showKaraoke by mutableStateOf(false)
+    private var karaokeOpen by mutableStateOf(false)
+    var showKaraoke: Boolean
+        get() = karaokeOpen
+        set(v) { karaokeOpen = v; applyPlayback() }
     /** true khi đã tách xong và đang lưu bản beat nén phía sau */
-    var beatSaving by mutableStateOf(false)
-        private set
-    var karaokeStage by mutableStateOf<String?>(null)
-        private set
-    var karaokeProgress by mutableStateOf(0f)
-        private set
+    val beatSaving get() = BgWork.beatSaving
+    val karaokeStage get() = BgWork.beatStage
+    val karaokeProgress get() = BgWork.beatProgress
     /** danh sách beat đã tạo (cả bài trên máy và YouTube) */
     var beatList by mutableStateOf<List<KaraokeEngine.BeatInfo>>(emptyList())
         private set
     // Phải nằm SAU khai báo beatList: Kotlin khởi tạo theo thứ tự trong file
-    init { KaraokeEngine.cleanupTemp(ctx); refreshBeats() }
+    // Đang tách beat ở nền thì không dọn file tạm
+    init { if (BgWork.beatJob?.isActive != true) KaraokeEngine.cleanupTemp(ctx); refreshBeats() }
     /** mediaId đang phát bằng beat (không dựa vào đường dẫn file vì trình điều khiển không trả về) */
     private var beatActiveFor: String? = null
-    private var karaokeJob: kotlinx.coroutines.Job? = null
     /** bài đang được tách giọng (để hiện tiến độ đúng chỗ) */
-    var karaokeTitle by mutableStateOf<String?>(null)
-        private set
-    var karaokeTargetId by mutableStateOf<String?>(null)
-        private set
+    val karaokeTitle get() = BgWork.beatTitle
+    val karaokeTargetId get() = BgWork.beatTargetId
 
     fun refreshBeats() { beatList = KaraokeEngine.list(ctx) }
 
@@ -1106,6 +1117,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
 
     /** Thoát karaoke: trở lại bài gốc */
     fun exitKaraoke() {
+        if (recording) { stopRecording(); return }
         setKaraoke(0)
         showKaraoke = false
     }
@@ -1125,44 +1137,49 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     }
 
     private fun runBeatJob(mediaId: String, title: String, artist: String, ytId: String?, source: suspend () -> android.net.Uri, cleanup: () -> Unit = {}) {
-        if (karaokeJob?.isActive == true) {
+        if (BgWork.beatJob?.isActive == true) {
             status = if (beatSaving) "Đang lưu beat trước, chờ vài giây rồi thử lại" else "Đang tách giọng bài khác, đợi xong nhé"; return
         }
-        karaokeTitle = title
-        karaokeTargetId = mediaId
-        com.playmusic.app.karaoke.SpleeterCore.strong = beatStrong
-        karaokeJob = viewModelScope.launch {
-            karaokeStage = "Đang chuẩn bị"
-            karaokeProgress = 0f
+        BgWork.beatTitle = title
+        BgWork.beatTargetId = mediaId
+        BgWork.beatStage = "Đang chuẩn bị"
+        BgWork.beatProgress = 0f
+        SpleeterCore.strong = beatStrong
+        val c = ctx
+        val task = "beat"
+        val job = BgWork.run(c, task, "Tách beat: $title") {
             try {
                 val uri = source()
-                KaraokeEngine.createBeat(ctx, mediaId, uri, title, artist, ytId, onReady = {
+                KaraokeEngine.createBeat(c, mediaId, uri, title, artist, ytId, onReady = {
                     // tách xong: hát được ngay, phần lưu beat chạy tiếp phía sau
                     withContext(Dispatchers.Main) {
                         cleanup()
-                        refreshBeats()
-                        beatSaving = true
-                        status = "Đã tách xong: $title. Hát được ngay, beat đang được lưu ngầm"
-                        if (current?.mediaId == mediaId) setKaraoke(2)
+                        BgWork.beatSaving = true
+                        BgWork.report(c, "Đã tách xong: $title. Hát được ngay, beat đang được lưu ngầm")
+                        BgWork.vm?.let { v ->
+                            v.refreshBeats()
+                            if (v.showKaraoke && v.current?.mediaId == mediaId) v.setKaraoke(2)
+                        }
                     }
                 }) { stage, p ->
-                    karaokeStage = stage; karaokeProgress = p
+                    BgWork.beatStage = stage; BgWork.beatProgress = p; BgWork.progress(task, p, stage)
                 }
-                refreshBeats()
-                status = "Đã lưu beat: $title"
+                BgWork.vm?.let { it.refreshBeats(); it.status = "Đã lưu beat: $title" }
             } catch (e: kotlinx.coroutines.CancellationException) {
-                status = "Đã hủy tách giọng"
+                BgWork.vm?.status = "Đã hủy tách giọng"
             } catch (e: OutOfMemoryError) {
-                status = "Bài quá dài, máy không đủ bộ nhớ để tách giọng"
+                BgWork.report(c, "Bài quá dài, máy không đủ bộ nhớ để tách giọng")
             } catch (e: Exception) {
-                status = "Tách giọng thất bại: ${e.message?.take(120)}"
-            } finally {
-                cleanup()
-                beatSaving = false
-                karaokeStage = null
-                karaokeTitle = null
-                karaokeTargetId = null
+                BgWork.report(c, "Tách giọng thất bại: ${e.message?.take(120)}")
             }
+        }
+        BgWork.beatJob = job
+        job.invokeOnCompletion {
+            cleanup()
+            BgWork.beatSaving = false
+            BgWork.beatStage = null
+            BgWork.beatTitle = null
+            BgWork.beatTargetId = null
         }
     }
 
@@ -1179,10 +1196,12 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         ytItems[item.id] = item
         val tmp = java.io.File(ctx.cacheDir, "kara_src_${item.id}.m4a")
         runBeatJob("yt:${item.id}", item.title, item.channel, item.id, {
-            karaokeStage = "Đang tải âm thanh từ YouTube"
+            BgWork.beatStage = "Đang tải âm thanh từ YouTube"
             withContext(Dispatchers.IO) {
                 val pick = NewPipeSource.audio(item, forDownload = true)
-                fetchYtTo(pick.url, tmp) { done, total -> if (total > 0) karaokeProgress = done.toFloat() / total }
+                fetchYtTo(pick.url, tmp) { done, total -> 
+                    if (total > 0) { BgWork.beatProgress = done.toFloat() / total; BgWork.progress("beat", done.toFloat() / total, "Đang tải âm thanh") }
+                }
             }
             android.net.Uri.fromFile(tmp)
         }, { tmp.delete() })
@@ -1249,7 +1268,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         else status = "Bài gốc không còn trên máy"
     }
 
-    fun cancelBeat() { karaokeJob?.cancel() }
+    fun cancelBeat() { BgWork.beatJob?.cancel() }
 
     fun deleteBeat(b: KaraokeEngine.BeatInfo) {
         if (b.mediaId != null && b.mediaId == beatActiveFor) setKaraoke(0)
@@ -1321,6 +1340,236 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
             lyricsLoading = false
             if (r == null) status = "Video YouTube này không có phụ đề" else { lyrics = r; lyricsError = null }
         }
+    }
+
+    // ---- Tốc độ, tông, chuyển bài mượt, cân bằng âm lượng ----
+    var speed by mutableStateOf(prefs.getFloat("speed", 1f))
+        private set
+    fun updateSpeed(v: Float) { speed = v; prefs.edit().putFloat("speed", v).apply(); applyPlayback() }
+
+    /** tông của bài đang hát, tính bằng nửa cung; nhớ riêng từng bài */
+    var semitone by mutableIntStateOf(0)
+        private set
+    fun changeSemitone(d: Int) {
+        val id = current?.mediaId ?: return
+        val v = if (d == 0) 0 else (semitone + d).coerceIn(-6, 6)
+        prefs.edit().apply { if (v == 0) remove("tone_$id") else putInt("tone_$id", v) }.apply()
+        applyPlayback()
+    }
+
+    /** Tốc độ dùng khi nghe thường; tông chỉ dùng trong màn hình karaoke (lúc đó phát đúng tốc độ gốc) */
+    private fun applyPlayback() {
+        val c = controller ?: return
+        val id = c.currentMediaItem?.mediaId
+        semitone = if (showKaraoke && id != null) prefs.getInt("tone_$id", 0) else 0
+        val want = if (showKaraoke) androidx.media3.common.PlaybackParameters(1f, Math.pow(2.0, semitone / 12.0).toFloat())
+        else androidx.media3.common.PlaybackParameters(speed)
+        if (c.playbackParameters != want) c.playbackParameters = want
+        VolumeCtl.paused = showKaraoke
+        lyricOffset = if (id != null) prefs.getInt("lyoff_$id", 0) else 0
+    }
+
+    /** Chỉnh lời sớm/trễ (ms, dương = lời hiện sớm hơn), nhớ riêng từng bài */
+    var lyricOffset by mutableIntStateOf(0)
+        private set
+    fun changeLyricOffset(d: Int) {
+        val id = current?.mediaId ?: return
+        val v = if (d == 0) 0 else (lyricOffset + d).coerceIn(-15_000, 15_000)
+        lyricOffset = v
+        prefs.edit().apply { if (v == 0) remove("lyoff_$id") else putInt("lyoff_$id", v) }.apply()
+    }
+
+    var fadeSec by mutableIntStateOf(prefs.getInt("fade_sec", 0))
+        private set
+    fun updateFade(sec: Int) { fadeSec = sec; prefs.edit().putInt("fade_sec", sec).apply(); VolumeCtl.fadeSec = sec }
+
+    var levelOn by mutableStateOf(prefs.getBoolean("level_on", false))
+        private set
+    fun updateLevel(on: Boolean) { levelOn = on; prefs.edit().putBoolean("level_on", on).apply(); LevelProcessor.enabled = on }
+
+    // ---- Bộ nhớ tạm YouTube ----
+    var cacheMb by mutableIntStateOf(MediaCache.limitMb(app))
+        private set
+    var cacheUsed by mutableLongStateOf(0L)
+        private set
+    fun refreshCacheUsed() { viewModelScope.launch { cacheUsed = withContext(Dispatchers.IO) { MediaCache.usedBytes(ctx) } } }
+    fun updateCacheMb(mb: Int) {
+        cacheMb = mb
+        viewModelScope.launch { withContext(Dispatchers.IO) { MediaCache.setLimit(ctx, mb) }; refreshCacheUsed() }
+    }
+    fun clearCache() {
+        viewModelScope.launch { withContext(Dispatchers.IO) { MediaCache.clear(ctx) }; refreshCacheUsed(); status = "Đã xóa nhạc nhớ tạm" }
+    }
+
+    // ---- Lưu beat ra thư mục Nhạc ----
+    fun exportBeat(b: KaraokeEngine.BeatInfo) {
+        if (b.file.extension != "m4a") { status = "Beat đang được lưu, thử lại sau vài giây"; return }
+        val c = ctx
+        BgWork.run(c, "export:${b.file.name}", "Lưu beat: ${b.title}") {
+            try {
+                withContext(Dispatchers.IO) {
+                    val tmp = java.io.File(c.cacheDir, MusicSaver.safeName(b.title + " (Beat)") + ".m4a")
+                    try {
+                        b.file.copyTo(tmp, overwrite = true)
+                        val uri = MusicSaver.save(c, tmp)
+                        uri.lastPathSegment?.let { k -> prefs.edit().putString("artist_$k", b.artist.ifBlank { "Beat karaoke" }).apply() }
+                    } finally { tmp.delete() }
+                }
+                BgWork.report(c, "Đã lưu beat vào Music/PlayMusic: ${b.title}")
+                BgWork.vm?.refreshLibrary()
+            } catch (e: Exception) { BgWork.report(c, "Không lưu được beat: ${e.message?.take(100)}") }
+        }
+    }
+
+    // ---- Thu âm giọng hát ----
+    private var recorder: VocalRecorder? = null
+    private var recordId: String? = null
+    private var recordItem: MediaItem? = null
+    private var recordTone = 0
+    var recording by mutableStateOf(false)
+        private set
+    var recordMs by mutableLongStateOf(0L)
+        private set
+    var recordLevel by mutableStateOf(0f)
+        private set
+    /** bản vừa thu, chờ nghe lại / lưu */
+    var take by mutableStateOf<Take?>(null)
+        private set
+    private var mixer: TakeMixer? = null
+    private var previewPlayer: android.media.MediaPlayer? = null
+    var mixBusy by mutableStateOf(false)
+        private set
+    var previewing by mutableStateOf(false)
+        private set
+    /** bản thu vừa lưu, để chia sẻ */
+    var savedTake by mutableStateOf<android.net.Uri?>(null)
+
+    /** Bắt đầu thu (cần đang hát bằng Beat AI và đã có quyền micro) */
+    fun startRecording(fromStart: Boolean) {
+        val c = controller ?: return
+        val item = current ?: return
+        if (recording) return
+        if (karaokeMode != 2 || !hasBeat(item.mediaId)) { status = "Hãy chọn Beat AI trước khi thu"; return }
+        dropTake()
+        val r = VocalRecorder(ctx)
+        try { r.start() } catch (e: Exception) { r.discard(); status = "Không thu được: ${e.message?.take(80)}"; return }
+        recorder = r
+        recordId = item.mediaId
+        recordItem = item
+        recordTone = semitone
+        recording = true
+        recordMs = 0
+        if (fromStart) c.seekTo(0)
+        c.play()
+        val id = item.mediaId
+        viewModelScope.launch {
+            val began = android.os.SystemClock.elapsedRealtime()
+            var lastPos = -1L
+            while (recording && recorder === r) {
+                val p = PlayerService.current
+                val same = p?.currentMediaItem?.mediaId == id
+                if (p != null && same && p.isPlaying) {
+                    val pos = p.currentPosition
+                    // có người tua giữa chừng: dừng lại để giọng không lệch beat
+                    if (r.anchored && kotlin.math.abs(pos - lastPos) > 1500) { stopRecording(); break }
+                    // chỉ lấy mốc khi nhạc đã thật sự chạy
+                    if (lastPos >= 0 && pos > lastPos && pos - lastPos < 400) r.anchor(pos)
+                    lastPos = pos
+                } else if (r.anchored || !same || android.os.SystemClock.elapsedRealtime() - began > 8000) { stopRecording(); break }
+                if (r.failed) { status = "Micro bị ngắt"; stopRecording(); break }
+                recordMs = r.frames * 1000L / VocalRecorder.RATE
+                recordLevel = r.level
+                delay(100)
+            }
+        }
+    }
+
+    fun stopRecording() {
+        val r = recorder ?: return
+        recorder = null
+        recording = false
+        val item = recordItem
+        val start = r.stop()
+        controller?.pause()
+        if (start == null || item == null) { r.discard(); status = "Bản thu quá ngắn"; return }
+        val t = Take(recordId ?: item.mediaId, item.mediaMetadata.title?.toString() ?: "Karaoke", item.mediaMetadata.artist?.toString() ?: "",
+            r.file, r.frames, start, recordTone, beatExtra)
+        savedTake = null
+        take = t
+        mixer = TakeMixer(ctx, t)
+    }
+
+    fun togglePreview(s: MixSettings) {
+        if (previewing) { stopPreview(); return }
+        val m = mixer ?: return
+        if (mixBusy) return
+        viewModelScope.launch {
+            mixBusy = true
+            try {
+                val f = m.preview(s)
+                controller?.pause()
+                val mp = android.media.MediaPlayer()
+                previewPlayer = mp
+                mp.setDataSource(f.absolutePath)
+                mp.setOnCompletionListener { stopPreview() }
+                mp.prepare(); mp.start()
+                previewing = true
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e
+            } catch (e: Throwable) { status = "Không nghe thử được: ${e.message?.take(100)}" }
+            finally { mixBusy = false }
+        }
+    }
+
+    fun stopPreview() {
+        try { previewPlayer?.release() } catch (_: Exception) {}
+        previewPlayer = null
+        previewing = false
+    }
+
+    fun saveTake(s: MixSettings) {
+        val m = mixer ?: return
+        val t = take ?: return
+        stopPreview()
+        mixBusy = true
+        val c = ctx
+        val task = "take"
+        BgWork.run(c, task, "Lưu bản thu: ${t.title}") {
+            try {
+                val stamp = java.text.SimpleDateFormat("ddMMyy HHmm", java.util.Locale.US).format(java.util.Date())
+                val tmp = java.io.File(c.cacheDir, MusicSaver.safeName(t.title.take(70) + " (Tôi hát $stamp)") + ".m4a")
+                val uri = try {
+                    m.export(s, tmp) { BgWork.progress(task, it) }
+                    withContext(Dispatchers.IO) { MusicSaver.save(c, tmp) }
+                } finally { tmp.delete() }
+                uri.lastPathSegment?.let { k -> prefs.edit().putString("artist_$k", "Tôi hát").apply() }
+                BgWork.vm?.let { it.savedTake = uri; it.refreshLibrary() }
+                BgWork.report(c, "Đã lưu bản thu vào Music/PlayMusic")
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e
+            } catch (e: Throwable) { BgWork.report(c, "Không lưu được bản thu: ${e.message?.take(100)}") }
+            finally { mixBusy = false }
+        }
+    }
+
+    /** Đóng bản thu và xóa file tạm */
+    fun dropTake() {
+        stopPreview()
+        mixer?.release(); mixer = null
+        take?.voiceFile?.delete()
+        take = null
+        savedTake = null
+    }
+
+    // ---- Video thu nhỏ ngoài app ----
+    var pipOn by mutableStateOf(prefs.getBoolean("pip_on", true))
+        private set
+    fun updatePip(on: Boolean) { pipOn = on; prefs.edit().putBoolean("pip_on", on).apply() }
+    var inPip by mutableStateOf(false)
+
+    // Đặt cuối cùng: mọi thuộc tính ở trên đã sẵn sàng
+    init {
+        BgWork.vm = this
+        KaraokeProcessor.enabled = false
+        java.io.File(ctx.cacheDir, "").listFiles()?.filter { it.name.startsWith("take_") }?.forEach { it.delete() }
     }
 
     // ---- Car Mode ----
@@ -1438,30 +1687,29 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private val downloadJobs = HashMap<String, kotlinx.coroutines.Job>()
-
     fun download(item: YtItem) {
         if (downloads[item.id] != null && downloads[item.id] != -1f) return
         downloads[item.id] = 0f
-        downloadJobs[item.id] = viewModelScope.launch {
+        val c = ctx
+        val task = "dl:${item.id}"
+        BgWork.run(c, task, "Tải nhạc: ${item.title}") {
             try {
-                YouTube.download(ctx, item) { p -> downloads[item.id] = p }
-                downloads[item.id] = -1f
-                status = "Đã tải: ${item.title}"
-                refreshLibrary()
+                YouTube.download(c, item) { p -> BgWork.downloads[item.id] = p; BgWork.progress(task, p / 100f) }
+                BgWork.downloads[item.id] = -1f
+                BgWork.report(c, "Đã tải: ${item.title}")
+                BgWork.vm?.refreshLibrary()
             } catch (e: kotlinx.coroutines.CancellationException) {
-                downloads.remove(item.id)
+                YouTube.cancel(item.id)
+                BgWork.downloads.remove(item.id)
             } catch (e: Exception) {
-                downloads.remove(item.id)
-                status = "Tải thất bại: ${e.message?.replace("WARNING: ", "")?.take(220)}"
-            } finally {
-                downloadJobs.remove(item.id)
+                BgWork.downloads.remove(item.id)
+                BgWork.report(c, "Tải thất bại: ${e.message?.replace("WARNING: ", "")?.take(220)}")
             }
         }
     }
 
     fun cancelDownload(item: YtItem) {
-        downloadJobs.remove(item.id)?.cancel()
+        BgWork.tasks["dl:${item.id}"]?.job?.cancel()
         YouTube.cancel(item.id)
         downloads.remove(item.id)
         status = "Đã hủy tải: ${item.title}"
@@ -1547,6 +1795,9 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     fun dismissUpdate() { update = null }
 
     override fun onCleared() {
+        if (BgWork.vm === this) BgWork.vm = null
+        recorder?.let { it.stop(); it.discard() }
+        stopPreview()
         videoPlayer?.release()
         controller?.release()
         super.onCleared()

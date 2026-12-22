@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -64,7 +65,9 @@ import androidx.media3.ui.PlayerView
 
 /** Khung hiển thị video, gắn với trình phát dùng chung trong PlayerVM. */
 @Composable
-private fun VideoSurface(vm: PlayerVM, modifier: Modifier, controls: Boolean) {
+private fun VideoSurface(vm: PlayerVM, modifier: Modifier, controls: Boolean, pip: Boolean = false) {
+    // đang thu nhỏ ngoài app: chỉ khung PipVideo được gắn trình phát
+    if (vm.inPip && !pip) { Box(modifier.background(Color.Black)); return }
     Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
         AndroidView(
             factory = {
@@ -84,6 +87,10 @@ private fun VideoSurface(vm: PlayerVM, modifier: Modifier, controls: Boolean) {
         vm.videoError?.let { Text(it, color = Color.White, modifier = Modifier.padding(16.dp)) }
     }
 }
+
+/** Video phủ kín khung thu nhỏ ngoài app */
+@Composable
+fun PipVideo(vm: PlayerVM) = VideoSurface(vm, Modifier.fillMaxSize(), controls = false, pip = true)
 
 /** Màn hình xem video lớn. Back hoặc nút mũi tên xuống: thu nhỏ, video vẫn chạy. */
 internal fun android.content.Context.findActivity(): android.app.Activity? {
@@ -111,12 +118,14 @@ internal fun setLandscape(act: android.app.Activity?, on: Boolean) {
 
 @Composable
 fun VideoScreen(vm: PlayerVM, item: YtItem) {
-    val landscape = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     val act = androidx.compose.ui.platform.LocalContext.current.findActivity()
+    // khung thu nhỏ luôn "nằm ngang": không được coi là người dùng xoay máy
+    val small = vm.inPip || act?.isInPictureInPictureMode == true
+    val landscape = !small && LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     // rời màn hình video (thu nhỏ/tắt) thì trả lại hướng màn hình bình thường
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { setLandscape(act, false) } }
     androidx.compose.runtime.LaunchedEffect(landscape) {
-        if (!landscape) setLandscape(act, false)
+        if (!landscape && !small) setLandscape(act, false)
     }
     BackHandler {
         if (landscape) setLandscape(act, false) else vm.minimizeVideo()
@@ -141,6 +150,9 @@ fun VideoScreen(vm: PlayerVM, item: YtItem) {
                 Icon(Icons.Rounded.KeyboardArrowDown, "Thu nhỏ", Modifier.size(34.dp))
             }
             Text("Video", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            IconButton(onClick = { (act as? MainActivity)?.enterPip() }, modifier = Modifier.size(52.dp)) {
+                Icon(Icons.Rounded.PictureInPictureAlt, "Thu nhỏ ra ngoài app")
+            }
             IconButton(onClick = { vm.closeVideo() }, modifier = Modifier.size(52.dp)) {
                 Icon(Icons.Rounded.Close, "Tắt video")
             }

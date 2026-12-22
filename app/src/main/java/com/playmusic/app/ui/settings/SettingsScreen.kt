@@ -115,6 +115,17 @@ fun SettingsScreen(vm: PlayerVM) {
             SwitchRow("Tiết kiệm dữ liệu", "Nghe YouTube bằng luồng âm thanh dung lượng thấp (bài tải về vẫn chất lượng cao nhất)",
                 vm.audioLowData) { vm.updateAudioLowData(it) }
             SwitchRow("Tự phát bài liên quan", "Hết bài YouTube, tự phát bài YouTube đề xuất", vm.autoplay) { vm.updateAutoplay(it) }
+            SwitchRow("Cân bằng âm lượng", "Tự chỉnh để bài to bài nhỏ nghe đều nhau", vm.levelOn) { vm.updateLevel(it) }
+            Text("Chuyển bài mượt", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 8.dp))
+            Text("Bài cũ nhỏ dần, bài mới lớn dần", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(bottom = 4.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0, 2, 4, 6, 8).forEach { v ->
+                    FilterChip(selected = vm.fadeSec == v, onClick = { vm.updateFade(v) }, label = { Text(if (v == 0) "Tắt" else "$v giây") })
+                }
+            }
+            OutlinedButton(onClick = { sheet = "speed" }, modifier = Modifier.padding(top = 6.dp)) { Text("Tốc độ phát: ${speedLabel(vm.speed)}") }
+            SwitchRow("Thu nhỏ video khi ra ngoài app", "Đang xem video mà về màn hình chính, video tiếp tục trong khung nhỏ", vm.pipOn) { vm.updatePip(it) }
             Text("Chất lượng video mặc định", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(360, 480, 720, 1080).forEach { h ->
@@ -130,6 +141,16 @@ fun SettingsScreen(vm: PlayerVM) {
         Group(Icons.Rounded.Download, "Cài đặt tải xuống") {
             InfoRow("Nhạc tải về", "Music/PlayMusic (M4A)")
             InfoRow("Video tải về", "Movies/PlayMusic (MP4)")
+            LaunchedEffect(Unit) { vm.refreshCacheUsed() }
+            Text("Nhớ tạm nhạc YouTube đã nghe", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 10.dp))
+            Text("Nghe lại phát ngay, không tốn mạng. Đang dùng ${formatSize(vm.cacheUsed)}, đầy thì tự xóa bài lâu không nghe.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 4.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0 to "Tắt", 256 to "256 MB", 512 to "512 MB", 1024 to "1 GB", 2048 to "2 GB").forEach { (mb, l) ->
+                    FilterChip(selected = vm.cacheMb == mb, onClick = { vm.updateCacheMb(mb) }, label = { Text(l) })
+                }
+            }
+            if (vm.cacheUsed > 0) TextButton(onClick = { vm.clearCache() }) { Text("Xóa nhạc nhớ tạm") }
             Text("Bài tải về tự vào thư viện và nghe được offline. Nếu tìm kiếm hoặc tải bị lỗi do YouTube đổi, cập nhật công cụ yt-dlp:",
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
             OutlinedButton(onClick = { vm.updateYtdlp() }, enabled = !vm.updatingYtdlp, modifier = Modifier.padding(top = 6.dp)) {
@@ -221,6 +242,20 @@ fun SettingsScreen(vm: PlayerVM) {
                 Text(if (vm.checkingUpdate) "Đang kiểm tra…" else "Kiểm tra cập nhật")
             }
         }
+        // Nhật ký lỗi
+        Group(Icons.Rounded.BugReport, "Nhật ký lỗi") {
+            var crash by remember { mutableStateOf(CrashGuard.lastCrash(ctx)) }
+            val c = crash
+            if (c == null) Text("Chưa ghi nhận lỗi nào.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else {
+                Text(c.lines().filter { it.isNotBlank() }.take(4).joinToString("\n"), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+                    OutlinedButton(onClick = { CrashGuard.copy(ctx); vm.status = "Đã sao chép lỗi" }) { Text("Sao chép lỗi") }
+                    TextButton(onClick = { CrashGuard.clear(ctx); crash = null }) { Text("Xóa") }
+                }
+            }
+        }
         // 9. Thông tin ứng dụng
         Group(Icons.Rounded.Info, "Thông tin ứng dụng") {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -243,6 +278,7 @@ fun SettingsScreen(vm: PlayerVM) {
     when (sheet) {
         "eq" -> EqualizerSheet { sheet = null }
         "timer" -> TimerSheet(vm) { sheet = null }
+        "speed" -> SpeedSheet(vm) { sheet = null }
     }
     if (confirmImport) AlertDialog(
         onDismissRequest = { confirmImport = false },

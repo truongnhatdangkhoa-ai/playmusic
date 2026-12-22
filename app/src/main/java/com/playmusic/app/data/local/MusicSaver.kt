@@ -24,10 +24,15 @@ import java.io.File
 
 /** Lưu file đã tải vào Music/PlayMusic để tự xuất hiện trong thư viện nhạc. */
 object MusicSaver {
+    /** Tên file an toàn từ tên bài */
+    fun safeName(s: String, fallback: String = "PlayMusic") =
+        s.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), " ").replace(Regex("\\s+"), " ").trim().take(90).ifBlank { fallback }
+
     fun save(ctx: Context, file: File): Uri {
         val mime = when (file.extension.lowercase()) {
             "m4a", "mp4" -> "audio/mp4"
             "mp3" -> "audio/mpeg"
+            "wav" -> "audio/x-wav"
             "opus", "ogg" -> "audio/ogg"
             "webm" -> "audio/webm"
             else -> "audio/*"

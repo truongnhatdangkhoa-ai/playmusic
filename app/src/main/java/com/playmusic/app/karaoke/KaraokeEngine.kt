@@ -172,7 +172,7 @@ object KaraokeEngine {
     }
 
     /** Giải mã file nhạc thành hai kênh 16-bit ở 44,1 kHz. */
-    private suspend fun decode(ctx: Context, uri: Uri, onProgress: (Float) -> Unit): Pair<ShortArray, ShortArray> {
+    internal suspend fun decode(ctx: Context, uri: Uri, onProgress: (Float) -> Unit): Pair<ShortArray, ShortArray> {
         val ex = MediaExtractor()
         ex.setDataSource(ctx, uri, null)
         val track = (0 until ex.trackCount).firstOrNull {
@@ -249,7 +249,7 @@ object KaraokeEngine {
     }
 
     /** Nén PCM stereo 44,1 kHz xen kẽ thành AAC trong file .m4a */
-    private suspend fun encode(pcm: ShortArray, out: File, onProgress: (Float) -> Unit) {
+    internal suspend fun encode(pcm: ShortArray, out: File, onProgress: (Float) -> Unit) {
         val fmt = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, 44100, 2).apply {
             setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
             setInteger(MediaFormat.KEY_BIT_RATE, 192_000)
@@ -363,7 +363,7 @@ object KaraokeEngine {
         }
 
     /** Ghi PCM 16-bit stereo 44,1 kHz ra file WAV */
-    private fun writeWav(pcm: ShortArray, f: File) {
+    internal fun writeWav(pcm: ShortArray, f: File) {
         val dataLen = pcm.size * 2
         java.io.BufferedOutputStream(java.io.FileOutputStream(f), 1 shl 16).use { o ->
             val h = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN)

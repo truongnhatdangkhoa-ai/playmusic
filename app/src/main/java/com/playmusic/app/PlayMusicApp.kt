@@ -21,6 +21,7 @@ import com.yausername.youtubedl_android.YoutubeDL
 class PlayMusicApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        CrashGuard.install(this)
         Thread {
             try {
                 YoutubeDL.getInstance().init(this)

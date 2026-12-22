@@ -59,6 +59,7 @@ fun YtItem.toMediaItem(streamUrl: String): MediaItem =
     MediaItem.Builder()
         .setMediaId("yt:$id")
         .setUri(streamUrl)
+        .setCustomCacheKey(MediaCache.keyFor(id, streamUrl))
         .setMediaMetadata(
             MediaMetadata.Builder()
                 .setTitle(title)

@@ -175,6 +175,8 @@ fun NowPlayingScreen(vm: PlayerVM, onClose: () -> Unit) {
                             DropdownMenuItem(text = { Text("Xem video") }, leadingIcon = { Icon(Icons.Rounded.SmartDisplay, null) },
                                 onClick = { menu = false; onClose(); vm.openVideo(ytItem) })
                         }
+                        DropdownMenuItem(text = { Text("Tốc độ phát" + if (vm.speed != 1f) " (${speedLabel(vm.speed)})" else "") },
+                            leadingIcon = { Icon(Icons.Rounded.Speed, null) }, onClick = { menu = false; sheet = "speed" })
                         DropdownMenuItem(text = { Text("Chế độ lái xe") }, leadingIcon = { Icon(Icons.Rounded.DirectionsCar, null) },
                             onClick = { menu = false; onClose(); vm.carMode = true })
                     }
@@ -268,6 +270,7 @@ fun NowPlayingScreen(vm: PlayerVM, onClose: () -> Unit) {
         "queue" -> QueueSheet(vm) { sheet = null }
         "timer" -> TimerSheet(vm) { sheet = null }
         "eq" -> EqualizerSheet { sheet = null }
+        "speed" -> SpeedSheet(vm) { sheet = null }
     }
     addTo?.let { AddToPlaylistDialog(vm, it) { addTo = null } }
 }
@@ -437,7 +440,16 @@ fun LyricsScreen(vm: PlayerVM, onClose: () -> Unit) {
             when {
                 vm.lyricsLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 vm.lyricsError != null -> LyricsMessage(vm.lyricsError!!, "Thử lại") { vm.loadLyrics(force = true) }
-                r is LyricsResult.Synced -> SyncedLyrics(r.lines, pos) { vm.seekTo(it) }
+                r is LyricsResult.Synced -> Column {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Lời lệch nhạc?", color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { vm.changeLyricOffset(-250) }) { Text("Trễ hơn") }
+                        Text(if (vm.lyricOffset == 0) "0s" else "%+.2fs".format(vm.lyricOffset / 1000f), style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.clickable { vm.changeLyricOffset(0) }.padding(6.dp))
+                        TextButton(onClick = { vm.changeLyricOffset(250) }) { Text("Sớm hơn") }
+                    }
+                    SyncedLyrics(r.lines, pos + vm.lyricOffset) { vm.seekTo((it - vm.lyricOffset).coerceAtLeast(0)) }
+                }
                 r is LyricsResult.Plain -> Text(r.text, style = MaterialTheme.typography.titleMedium, lineHeight = MaterialTheme.typography.titleMedium.lineHeight * 1.3f,
                     modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp))
                 r is LyricsResult.NotFound -> LyricsMessage("Chưa tìm thấy lời cho bài này.", "Tìm thủ công") { manual = true }
@@ -477,6 +489,29 @@ private fun SyncedLyrics(lines: List<LrcLine>, pos: Long, onSeek: (Long) -> Unit
                 style = if (active) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
                 modifier = Modifier.fillMaxWidth().clickable { onSeek(l.timeMs) }.padding(vertical = 9.dp)
             )
+        }
+    }
+}
+
+fun speedLabel(v: Float) = (if (v % 1f == 0f) "%.0f" else if (v * 10 % 1f == 0f) "%.1f" else "%.2f").format(v) + "x"
+
+// ===================== Tốc độ phát =====================
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun SpeedSheet(vm: PlayerVM, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.padding(horizontal = 24.dp)) {
+            Text("Tốc độ phát: ${speedLabel(vm.speed)}", style = MaterialTheme.typography.titleLarge)
+            Text("Giọng hát giữ nguyên cao độ. Khi hát karaoke app luôn phát đúng tốc độ gốc.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+            Slider(value = vm.speed, onValueChange = { vm.updateSpeed(Math.round(it * 20) / 20f) }, valueRange = 0.5f..2f,
+                modifier = Modifier.padding(top = 8.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { v ->
+                    FilterChip(selected = vm.speed == v, onClick = { vm.updateSpeed(v) }, label = { Text(speedLabel(v)) })
+                }
+            }
+            Spacer(Modifier.height(28.dp))
         }
     }
 }

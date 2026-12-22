@@ -25,7 +25,7 @@ import kotlin.math.exp
  * giữ lại âm trầm dưới ~150 Hz để trống/bass không bị mất. Chạy tức thì khi phát.
  */
 @UnstableApi
-class KaraokeProcessor : BaseAudioProcessor() {
+class KaraokeProcessor(private val force: Boolean = false) : BaseAudioProcessor() {
     companion object {
         @Volatile var enabled = false
     }
@@ -44,7 +44,7 @@ class KaraokeProcessor : BaseAudioProcessor() {
         val size = inputBuffer.remaining()
         if (size == 0) return
         val out = replaceOutputBuffer(size)
-        if (!enabled) {
+        if (!enabled && !force) {
             out.put(inputBuffer)
         } else {
             while (inputBuffer.remaining() >= 4) {
