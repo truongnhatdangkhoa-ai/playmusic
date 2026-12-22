@@ -21,6 +21,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalDensity
@@ -42,6 +43,10 @@ private val KaraUnsungStroke = Color(0xFFC2185B)
 private val KaraSungFill = Color(0xFFFFD400)
 private val KaraSungStroke = Color(0xFF7A0F3A)
 private val KaraShadow = Shadow(Color.Black.copy(alpha = 0.6f), Offset(2f, 3f), 2f)
+
+/** Phông của mẫu B, đủ dấu tiếng Việt (giấy phép OFL) */
+private val KaraFont = androidx.compose.ui.text.font.FontFamily(
+    androidx.compose.ui.text.font.Font(com.playmusic.app.R.font.be_vietnam_pro_black, FontWeight.Black))
 
 /** Dòng lời để hiển thị (bỏ dòng trống) kèm thời điểm kết thúc */
 private data class StageLine(val line: LrcLine, val end: Long)
@@ -95,7 +100,7 @@ private fun StageText(slot: Pair<StageLine, Float>?, pos: Long, leftAligned: Boo
         val text = slot?.first?.line?.text ?: ""
         val rows: List<Row> = remember(text, availPx, maxFont) {
             fun measure(t: String, size: Float) = measurer.measure(
-                t, TextStyle(fontSize = size.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.3.sp),
+                t, TextStyle(fontSize = size.sp, fontWeight = FontWeight.Black, fontFamily = KaraFont, letterSpacing = 0.3.sp),
                 softWrap = false, maxLines = 1, constraints = Constraints()
             )
             val one = measure(text, maxFont.value)
@@ -114,7 +119,7 @@ private fun StageText(slot: Pair<StageLine, Float>?, pos: Long, leftAligned: Boo
             listOf(Row(0, measure(a, size)), Row(cut + 1, measure(b, size)))
         }
         val fontPx = with(density) { rows.first().layout.layoutInput.style.fontSize.toPx() }
-        val strokePx = (fontPx * 0.085f).coerceIn(2f, 7f)
+        val strokePx = (fontPx * 0.18f).coerceAtLeast(3f)
         val rowH = rows.first().layout.size.height.toFloat()
         val heightDp = with(density) { (rowH * rows.size + strokePx * 2).toDp() }
         Canvas(Modifier.fillMaxWidth().height(heightDp)) {
@@ -138,13 +143,14 @@ private fun StageText(slot: Pair<StageLine, Float>?, pos: Long, leftAligned: Boo
                         xa + (xb - xa) * (local - i)
                     }
                 }
+                // Phải ghi rõ Fill / Shadow.None: bỏ trống thì Android giữ nguyên kiểu của lần vẽ trước (chữ rỗng ruột)
                 // chưa hát: viền hồng, ruột trắng
                 drawText(lay, KaraUnsungStroke, top, shadow = KaraShadow, drawStyle = stroke)
-                drawText(lay, KaraUnsungFill, top)
+                drawText(lay, KaraUnsungFill, top, shadow = Shadow.None, drawStyle = Fill)
                 // đã hát: viền hồng đậm, ruột vàng
                 if (fx > 0f) clipRect(left = 0f, top = top.y - strokePx, right = x0 + fx, bottom = top.y + rowH + strokePx) {
-                    drawText(lay, KaraSungStroke, top, drawStyle = stroke)
-                    drawText(lay, KaraSungFill, top)
+                    drawText(lay, KaraSungStroke, top, shadow = Shadow.None, drawStyle = stroke)
+                    drawText(lay, KaraSungFill, top, shadow = Shadow.None, drawStyle = Fill)
                 }
             }
         }

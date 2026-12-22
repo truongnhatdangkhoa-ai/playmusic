@@ -101,6 +101,26 @@ def t_kara():
     t = d.dump_hierarchy(); assert "+2" in t, "tông không đổi"; assert "0.25s" in t or "0,25s" in t, "lời không đổi"
     s = media(); assert s[0] == "PLAYING", s; return s
 step("Karaoke: beat, đổi tông, chỉnh lời", t_kara)
+def t_lyrics():
+    """chữ chạy phải đúng mẫu B: ruột trắng viền hồng, đã hát ruột vàng viền hồng đậm"""
+    import json
+    rows = shell("content query --uri content://media/external/audio/media --projection _id:title")
+    sid = re.search(r"_id=(\d+), title=Bai Thu Mot", rows).group(1); lrc = []
+    for i in range(24):
+        words = ("Chiều nay gió nhẹ, qua hiên nhà vắng" if i % 2 == 0 else "Em về ngang phố").split(); b = i * 8
+        tm = lambda x: f"{int(x // 60):02d}:{x % 60:05.2f}"
+        lrc.append(f"[{tm(b)}]" + " ".join(f"<{tm(b + j * 7 / len(words))}>{w}" for j, w in enumerate(words)) + f"<{tm(b + 7.5)}>")
+    open("lrc.json", "w").write(json.dumps({"syncedLyrics": "\n".join(lrc)}, ensure_ascii=False))
+    base = f"/data/data/{PKG}/files/lyrics"; own = shell(f"stat -c %u:%g /data/data/{PKG}/files").strip()
+    shell(f"mkdir -p {base}"); sh("push", "lrc.json", f"{base}/m_local_{sid}.json"); shell(f"chown -R {own} {base}; restorecon -R {base}")
+    shell(f"am force-stop {PKG}"); start(); tap("Karaoke", exact=True); tap("Beat (1)"); tap("Hát", exact=True); time.sleep(3)
+    tap("Lùi 10 giây"); time.sleep(3); best = (0, 0, 0)
+    for k in range(6):
+        im = d.screenshot().convert("RGB"); im.save(f"shots/lyrics_{k}.png"); w, h = im.size; im = im.crop((0, h // 3, w, h * 3 // 4)); px = list(im.getdata())
+        near = lambda c: sum(1 for p in px if all(abs(p[i] - c[i]) < 14 for i in range(3)))
+        r = (near((255, 212, 0)), near((194, 24, 91)), near((122, 15, 58))); best = max(best, r, key=min); time.sleep(1.2)
+    assert min(best) > 1500, f"màu chữ sai (vàng, hồng, hồng đậm) = {best}"; return f"vàng {best[0]}, hồng {best[1]}, hồng đậm {best[2]} điểm ảnh"
+step("Chữ chạy karaoke đúng mẫu", t_lyrics)
 def t_rec():
     tap("Thu âm", exact=True); shot("record_dialog"); tap("Thu từ đầu bài"); time.sleep(7); assert has("Đang thu"); shot("recording")
     tap("Dừng thu"); assert has("Bản thu của bạn", 8); shot("take"); tap("Nghe thử"); time.sleep(5); shot("preview"); tap("Lưu", exact=True)
