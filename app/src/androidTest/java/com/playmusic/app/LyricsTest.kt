@@ -89,6 +89,15 @@ class LyricsTest {
         assertFalse("phải hiện lời theo dòng trong lúc chờ", words(interim.single()))
     }
 
+    /** Có thật với bài Người Dưng: bản từng chữ bị ghi sai thời lượng (120 thay vì 220 giây) và ngắt dòng khác */
+    @Test fun wrongListedDurationAndLineBreaksStillMatch() {
+        val joined = JSONObject(byLine.toString()).put("syncedLyrics", listOf(0, 2, 4).joinToString("\n") { i ->
+            "[${tag(10_000 + i * 5000)}]" + texts.drop(i).take(2).joinToString(" ") })
+        val hidden = JSONObject(byWord.toString()).put("duration", 120.0)
+        Lyrics.fetch = { u -> if ("/api/get" in u) null else JSONArray(listOf(joined, hidden)).toString() }
+        assertTrue(words(open()))
+    }
+
     @Test fun mp3WithOldLineLyricsIsUpgraded() {
         serve(null); assertFalse(words(open()))
         // như máy đã dùng bản cũ: lời đã nhớ chưa có dấu "đã dò"

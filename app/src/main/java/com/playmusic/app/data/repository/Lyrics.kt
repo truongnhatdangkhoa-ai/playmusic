@@ -346,31 +346,33 @@ object Lyrics {
         fun gap(o: JSONObject) = if (durationMs > 0) kotlin.math.abs(o.optDouble("duration", 0.0) * 1000 - durationMs) else 0.0
         for ((a, t) in names.take(6)) {
             val arr = get("https://lrclib.net/api/search?track_name=${enc(t)}&artist_name=${enc(a)}")?.let { JSONArray(it) } ?: continue
-            (0 until arr.length()).map { arr.getJSONObject(it) }.filter { byWord(it) && gap(it) <= 4_000 && sameSong(known, it) }
+            (0 until arr.length()).map { arr.getJSONObject(it) }.filter { byWord(it) && sameSong(known, it, gap(it) <= 4_000) }
                 .minByOrNull { gap(it) }?.let { o -> fromJson(o)?.let { return it to o } }
         }
         return null
     }
 
-    /** Hai bản lời là của cùng một bài: phần lớn chữ trùng nhau và (nếu có thời gian) các dòng giống nhau lệch không quá 2 giây */
-    private fun sameSong(a: JSONObject, b: JSONObject): Boolean {
-        fun lines(o: JSONObject) = when (val r = fromJson(o)) {
-            is LyricsResult.Synced -> r.lines.map { signature(it.text) to it.timeMs }
-            is LyricsResult.Plain -> r.text.lines().map { signature(it) to -1L }
-            else -> emptyList()
-        }.filter { it.first.isNotEmpty() }
-        fun words(o: JSONObject) = when (val r = fromJson(o)) {
-            is LyricsResult.Synced -> r.lines.joinToString(" ") { it.text }
-            is LyricsResult.Plain -> r.text
-            else -> ""
-        }.split(Regex("\\s+")).map { signature(it) }.filter { it.isNotEmpty() }.toSet()
-        val wa = words(a); val wb = words(b)
-        if (wa.isEmpty() || wb.isEmpty() || wa.intersect(wb).size < 0.6 * minOf(wa.size, wb.size)) return false
-        val lb = lines(b)
-        val gaps = lines(a).filter { it.second >= 0 }.mapNotNull { (text, at) ->
-            lb.filter { it.first == text && it.second >= 0 }.minOfOrNull { kotlin.math.abs(it.second - at) }
-        }.sorted()
-        return gaps.isEmpty() || gaps[gaps.size / 2] <= 2_000
+    /**
+     * Hai bản lời là của cùng một bài hát, cùng bản thu. Lời [a] có thời gian: đa số dòng phải có trong [b] và lệch không quá 2 giây;
+     * khi đó không cần xét thời lượng, vì LRCLIB có bản ghi sai thời lượng. Lời [a] không có thời gian: đa số chữ trùng nhau và thời lượng khớp.
+     */
+    private fun sameSong(a: JSONObject, b: JSONObject, durationFits: Boolean): Boolean {
+        val lb = (fromJson(b) as? LyricsResult.Synced)?.lines?.map { signature(it.text) to it.timeMs }?.filter { it.first.length >= 3 }.orEmpty()
+        if (lb.isEmpty()) return false
+        return when (val r = fromJson(a)) {
+            is LyricsResult.Synced -> {
+                val la = r.lines.map { signature(it.text) to it.timeMs }.filter { it.first.length >= 3 }
+                // hai bản có thể ngắt dòng khác nhau, nên chỉ cần dòng này là phần đầu của dòng kia
+                val hit = la.count { (x, at) -> lb.any { (y, bt) -> kotlin.math.abs(at - bt) <= 2_000 && (x.startsWith(y) || y.startsWith(x)) } }
+                hit > 0 && hit >= 0.6 * la.size
+            }
+            is LyricsResult.Plain -> {
+                fun words(t: String) = t.split(Regex("\\s+")).map { signature(it) }.filter { it.isNotEmpty() }.toSet()
+                val wa = words(r.text); val wb = words((fromJson(b) as LyricsResult.Synced).lines.joinToString(" ") { it.text })
+                durationFits && wa.intersect(wb).size >= 0.6 * maxOf(wa.size, wb.size)
+            }
+            else -> false
+        }
     }
 
     private const val NONE_VERSION = 2
@@ -426,7 +428,7 @@ object Lyrics {
             val arr = get("https://lrclib.net/api/search?q=${enc(q)}")?.let { JSONArray(it) } ?: continue
             val hits = (0 until arr.length()).map { arr.getJSONObject(it) }.filter { durOk(it) && fromJson(it) != null }
             hits.filter { byWord(it) && (durationMs <= 0 || kotlin.math.abs(it.optDouble("duration", 0.0) * 1000 - durationMs) <= 4_000) &&
-                    best.let { b -> b == null || sameSong(b.second, it) } }
+                    best.let { b -> b == null || sameSong(b.second, it, true) } }
                 .minByOrNull { kotlin.math.abs(it.optDouble("duration", 0.0) * 1000 - durationMs) }?.let { return fromJson(it)!! to it }
             if (best?.first is LyricsResult.Synced) continue
             hits.sortedWith(compareBy(
