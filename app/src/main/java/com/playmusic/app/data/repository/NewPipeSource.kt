@@ -201,4 +201,17 @@ object NewPipeSource {
         val muxed = (muxedAll.filter { height(it) <= maxHeight }.ifEmpty { muxedAll }).maxByOrNull { height(it) } ?: error("Không có luồng video")
         VideoPick(muxed.content, null, muxed.resolution)
     }
+
+    /** Luồng chỉ có hình (nhẹ hơn vì không kèm tiếng) để làm nền karaoke; không có thì dùng luồng kèm tiếng. */
+    suspend fun videoOnly(ytId: String, maxHeight: Int): String = withContext(Dispatchers.IO) {
+        val info = info("https://www.youtube.com/watch?v=$ytId")
+        val vOnly = info.videoOnlyStreams.filter {
+            it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.format == MediaFormat.MPEG_4 && height(it) > 0
+        }
+        val muxed = info.videoStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+        val pick = vOnly.filter { height(it) <= maxHeight }.maxByOrNull { height(it) }
+            ?: muxed.minByOrNull { height(it) } ?: vOnly.minByOrNull { height(it) }
+            ?: error("Không có luồng video")
+        pick.content
+    }
 }
