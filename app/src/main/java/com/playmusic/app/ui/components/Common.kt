@@ -6,6 +6,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -168,9 +170,19 @@ fun PmSearchField(value: String, onValue: (String) -> Unit, placeholder: String,
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     var typing by remember { mutableStateOf(false) }
     val field = if (!tv) modifier else modifier.onFocusChanged { if (!it.hasFocus) typing = false }.onPreviewKeyEvent { e ->
-        if (typing || !TvMode.isOk(e.key)) return@onPreviewKeyEvent false
-        if (e.type == KeyEventType.KeyUp) typing = true
-        true
+        // ô nhập giữ phím mũi tên để dời con trỏ: phải tự chuyển sang ô kế, không thì remote bị kẹt ở đây
+        val dir = when (e.key) {
+            Key.DirectionUp -> FocusDirection.Up
+            Key.DirectionDown -> FocusDirection.Down
+            Key.DirectionLeft -> FocusDirection.Left.takeIf { !typing }
+            Key.DirectionRight -> FocusDirection.Right.takeIf { !typing }
+            else -> null
+        }
+        when {
+            dir != null -> { if (e.type == KeyEventType.KeyDown) focus.moveFocus(dir); true }
+            typing || !TvMode.isOk(e.key) -> false
+            else -> { if (e.type == KeyEventType.KeyUp) typing = true; true }
+        }
     }
     LaunchedEffect(typing) { if (typing) keyboard?.show() }
     OutlinedTextField(

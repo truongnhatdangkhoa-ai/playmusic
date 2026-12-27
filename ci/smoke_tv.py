@@ -50,6 +50,16 @@ def tab(name):
             if focus() == f"{name} | {name}": key("ok"); time.sleep(1.5); return
             key(k)
     raise AssertionError(f"không tới được mục {name}, đang ở {focus()}")
+def find(want):
+    """tới ô có chữ [want], dù nó ở trên hay dưới"""
+    try: return go("up", want, 8)
+    except AssertionError: return go("down", want)
+def seed(files):
+    """chép dữ liệu thử vào bộ nhớ riêng của app qua gói bài thử"""
+    shell("rm -rf /data/local/tmp/pm; mkdir -p /data/local/tmp/pm")
+    for a, b in files.items(): print(sh("push", a, "/data/local/tmp/pm/" + b))
+    o = shell(f"am instrument -w -e class {PKG}.TvTest#prepare {PKG}.test/androidx.test.runner.AndroidJUnitRunner"); assert "OK (1 test)" in o, o[-1500:]
+    shell(f"am force-stop {PKG}")
 def crash():
     o = sh("logcat", "-d", "-b", "crash")
     return o if re.search(r"FATAL EXCEPTION[\s\S]{0,200}Process: " + re.escape(PKG), o) or f">>> {PKG} <<<" in o else ""
@@ -62,12 +72,13 @@ def step(name, fn):
     c = crash()
     if c: log("CRASH: " + c[:4000]); bad.append("crash: " + name); sh("logcat", "-b", "crash", "-c"); start()
 
-sh("root"); time.sleep(3); sh("wait-for-device"); shell("settings put global hide_error_dialogs 1"); time.sleep(20)
+sh("root"); time.sleep(3); sh("wait-for-device"); shell("settings put global hide_error_dialogs 1"); time.sleep(10)
 shell("mkdir -p /sdcard/Music")
 for i in (1, 2, 3): sh("push", f"ci/media/song{i}.m4a", f"/sdcard/Music/song{i}.m4a")
 for i in (1, 2, 3): shell(f"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Music/song{i}.m4a")
 shell("content call --uri content://media --method scan_volume --arg external_primary"); time.sleep(4)
 r = sh("install", "-r", "-g", "tv-emulator.apk"); print(r); assert "Success" in r, r
+r = sh("install", "-r", "-g", "-t", glob.glob("testapk/**/*.apk", recursive=True)[0]); assert "Success" in r, r
 sh("logcat", "-b", "crash", "-c")
 d = u2.connect()
 
@@ -108,17 +119,15 @@ def t_now():
 step("Màn hình Đang phát và Lời bài hát", t_now)
 def t_kara():
     rows = shell("content query --uri content://media/external/audio/media --projection _id:title")
-    sid = re.search(r"_id=(\d+), title=Bai Thu Mot", rows).group(1); own = shell(f"stat -c %u:%g /data/data/{PKG}/files").strip()
+    sid = re.search(r"_id=(\d+), title=Bai Thu Mot", rows).group(1)
     lrc = []
     for i in range(24):
         words = ("Chiều nay gió nhẹ, qua hiên nhà vắng" if i % 2 == 0 else "Em về ngang phố").split(); b = i * 8; tm = lambda x: f"{int(x // 60):02d}:{x % 60:05.2f}"
         lrc.append(f"[{tm(b)}]" + " ".join(f"<{tm(b + j * 7 / len(words))}>{w}" for j, w in enumerate(words)) + f"<{tm(b + 7.5)}>")
     open("lrc.json", "w").write(json.dumps({"syncedLyrics": "\n".join(lrc)}, ensure_ascii=False))
-    k = f"/data/data/{PKG}/files/karaoke"; l = f"/data/data/{PKG}/files/lyrics"; shell(f"mkdir -p {k} {l}")
-    sh("push", "ci/media/song1.m4a", f"{k}/local_{sid}.m4a"); sh("push", "lrc.json", f"{l}/m_local_{sid}.json")
-    open("m.json", "w").write(json.dumps({"id": f"local:{sid}", "title": "Bai Thu Mot", "artist": "CI", "yt": ""})); sh("push", "m.json", f"{k}/local_{sid}.json")
-    shell(f"chown -R {own} {k} {l}; restorecon -R {k} {l}; am force-stop {PKG}"); start()
-    tab("Karaoke"); key("right"); go("down", "Trên máy"); go("right", "Beat (1)", 5); key("ok"); go("down", "Bai Thu Mot"); shot("beats")
+    open("m.json", "w").write(json.dumps({"id": f"local:{sid}", "title": "Bai Thu Mot", "artist": "CI", "yt": ""}))
+    seed({"ci/media/song1.m4a": f"karaoke@local_{sid}.m4a", "m.json": f"karaoke@local_{sid}.json", "lrc.json": f"lyrics@m_local_{sid}.json"}); start()
+    tab("Karaoke"); key("right"); find("Trên máy"); go("right", "Beat (1)", 5); key("ok"); go("down", "Bai Thu Mot"); shot("beats")
     key("right"); f = focus(); assert "Hát" in f, f; key("ok"); time.sleep(3); shot("karaoke"); s = screen(); assert "Beat AI" in s, s[:500]
     f = focus(); assert f and "Phát/Tạm dừng" in f, f"ô được chọn lúc mở: {f}"
     key("down"); go("left", "Hạ tông", 6); go("right", "Tăng tông", 4); key("ok", 2); s = screen(); assert "+2" in s, "tông không đổi"; shot("karaoke_tone")
@@ -137,9 +146,8 @@ def t_search():
     key("back"); time.sleep(1); return focus()
 step("Ô tìm kiếm: bấm OK mới gõ", t_search)
 def t_video():
-    c = f"/data/data/{PKG}/cache"; own = shell(f"stat -c %u:%g {c}").strip(); sh("push", "ci/media/clip.mp4", f"{c}/clip.mp4"); shell(f"chown {own} {c}/clip.mp4; restorecon {c}/clip.mp4")
-    f = glob.glob("testapk/**/*.apk", recursive=True)[0]; r = sh("install", "-r", "-g", "-t", f); assert "Success" in r, r
-    p = subprocess.Popen(["adb", "shell", f"am instrument -w -e class {PKG}.TvTest {PKG}.test/androidx.test.runner.AndroidJUnitRunner"], stdout=subprocess.PIPE, text=True, errors="replace")
+    seed({"ci/media/clip.mp4": "cache@clip.mp4"})
+    p = subprocess.Popen(["adb", "shell", f"am instrument -w -e class {PKG}.TvTest#videoByRemote {PKG}.test/androidx.test.runner.AndroidJUnitRunner"], stdout=subprocess.PIPE, text=True, errors="replace")
     time.sleep(9); shell("screencap -p /sdcard/v.png"); sh("pull", "/sdcard/v.png", "shots/90_video.png"); o = p.communicate(timeout=180)[0]; print(o); assert "OK (1 test)" in o, o[-1500:]
 step("Xem video bằng remote", t_video)
 

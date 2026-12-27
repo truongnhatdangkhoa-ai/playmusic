@@ -25,6 +25,19 @@ class TvTest {
     }
     private fun key(k: Int) { inst.sendKeyDownUpSync(k); Thread.sleep(700) }
 
+    /** Chép dữ liệu thử vào bộ nhớ riêng của app (máy ảo TV mới không cho quyền root) */
+    @Test fun prepare() {
+        fun shell(c: String) = android.os.ParcelFileDescriptor.AutoCloseInputStream(inst.uiAutomation.executeShellCommand(c)).use { it.readBytes() }
+        val names = String(shell("ls /data/local/tmp/pm")).split(Regex("\\s+")).filter { it.isNotBlank() }
+        assertTrue("không có dữ liệu thử", names.isNotEmpty())
+        // tên dạng karaoke@local_1.m4a: thư mục và tên file
+        for (n in names) {
+            val (dir, file) = n.split("@")
+            val d = if (dir == "cache") inst.targetContext.cacheDir else java.io.File(inst.targetContext.filesDir, dir)
+            d.mkdirs(); java.io.File(d, file).writeBytes(shell("cat /data/local/tmp/pm/$n"))
+        }
+    }
+
     @Test fun videoByRemote() {
         assumeTrue(TvMode.detect(inst.targetContext))
         ActivityScenario.launch(MainActivity::class.java).use { sc ->
