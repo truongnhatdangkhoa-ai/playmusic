@@ -58,7 +58,7 @@ fun KaraokeTab(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).clip(RoundedCornerShape(20.dp))
                         .background(Brush.horizontalGradient(listOf(PmSecondary.copy(alpha = 0.85f), PmPrimary.copy(alpha = 0.85f))))
-                        .clickable { vm.karaokeCurrent() }.padding(14.dp),
+                        .tvRemember().clickable { vm.karaokeCurrent() }.padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     SongArt(cur.localConfiguration?.uri, cur.mediaMetadata.artworkUri, Modifier.size(56.dp), 12.dp)
@@ -159,8 +159,9 @@ fun KaraokeTab(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
                     }
                 }
                 items(vm.beatList, key = { it.file.name }) { b ->
-                    Row(Modifier.fillMaxWidth().clickable { vm.playBeat(b) }.padding(start = 20.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.weight(1f).tvRemember().clickable { vm.playBeat(b) }.padding(start = 20.dp, top = 8.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(52.dp).clip(RoundedCornerShape(12.dp)).background(AccentBrush), contentAlignment = Alignment.Center) {
                             if (b.ytId != null) AsyncImage("https://i.ytimg.com/vi/${b.ytId}/mqdefault.jpg", null,
                                 contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -170,6 +171,7 @@ fun KaraokeTab(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
                             Text(b.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                             Text((if (b.ytId != null) "YouTube • " else "Trên máy • ") + (b.artist.ifBlank { "" }) + " • " + formatSize(b.file.length()),
                                 maxLines = 1, overflow = TextOverflow.Ellipsis, color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        }
                         }
                         IconButton(onClick = { vm.playBeat(b) }) { Icon(Icons.Rounded.Mic, "Hát", tint = cs.primary) }
                         Box {
@@ -192,7 +194,7 @@ fun KaraokeTab(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
 
     menu?.let { s ->
         val has = KaraokeEngine.key(s.mediaId) in beatKeys
-        ModalBottomSheet(onDismissRequest = { menu = null }, containerColor = cs.surface) {
+        PmSheet({ menu = null }) {
             Text(s.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
             SheetAction(Icons.Rounded.Mic, if (has) "Hát với beat AI" else "Hát ngay (giảm giọng)") { vm.startKaraoke(s, songs); menu = null }
@@ -228,7 +230,7 @@ private fun YtKaraokeRow(vm: PlayerVM, item: YtItem, hasBeat: Boolean) {
             Text("${item.channel} • ${formatTime(item.durationSec * 1000)}", maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { vm.startKaraokeYt(item) }, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.height(32.dp)) {
+                Button(onClick = { vm.startKaraokeYt(item) }, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.height(32.dp).tvRemember()) {
                     Icon(Icons.Rounded.Mic, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp))
                     Text(if (hasBeat) "Hát (beat)" else "Hát", style = MaterialTheme.typography.labelMedium)
                 }

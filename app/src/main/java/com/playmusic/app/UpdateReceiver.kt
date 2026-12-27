@@ -32,7 +32,7 @@ class UpdateReceiver : BroadcastReceiver() {
         UpdateEvents.changed.value = System.currentTimeMillis()
         if (!st.done) return
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel("updates", "Cập nhật ứng dụng", NotificationManager.IMPORTANCE_HIGH))
+        if (android.os.Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel("updates", "Cập nhật ứng dụng", NotificationManager.IMPORTANCE_HIGH))
         val open = PendingIntent.getActivity(
             ctx, 1,
             Intent(ctx, MainActivity::class.java).putExtra("install_update", true)

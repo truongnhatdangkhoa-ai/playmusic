@@ -61,7 +61,7 @@ fun HomeScreen(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
                     },
                     fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)
                 )
-                IconButton(onClick = { vm.carMode = true }) { Icon(Icons.Rounded.DirectionsCar, "Chế độ lái xe") }
+                if (!TvMode.on) IconButton(onClick = { vm.carMode = true }) { Icon(Icons.Rounded.DirectionsCar, "Chế độ lái xe") }
                 IconButton(onClick = { vm.showSearch = true }) { Icon(Icons.Rounded.Search, "Tìm kiếm", Modifier.size(28.dp)) }
             }
         }
@@ -142,7 +142,7 @@ fun HomeScreen(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
         item {
             LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 items(vm.playlists, key = { it.id }) { p ->
-                    Column(Modifier.width(136.dp).clickable { vm.openLibrary(1, "pl:" + p.id) }) {
+                    Column(Modifier.width(136.dp).tvRemember().clickable { vm.openLibrary(1, "pl:" + p.id) }) {
                         PlaylistCover(vm, p, Modifier.size(136.dp))
                         Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
@@ -150,7 +150,7 @@ fun HomeScreen(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
                     }
                 }
                 item {
-                    Column(Modifier.width(136.dp).clickable { creating = true }) {
+                    Column(Modifier.width(136.dp).tvRemember().clickable { creating = true }) {
                         Box(Modifier.size(136.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
                             contentAlignment = Alignment.Center) {
                             Icon(Icons.Rounded.Add, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(40.dp))
@@ -171,7 +171,8 @@ fun HomeScreen(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
 private fun FeaturedCard(title: String, sub: String, cover: List<Song>, onPlay: () -> Unit, onOpen: () -> Unit) {
     Box(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp).height(150.dp)
-            .clip(RoundedCornerShape(22.dp)).clickable(onClick = onOpen)
+            .clip(RoundedCornerShape(22.dp)).tvRemember()
+            .clickable(onClick = if (TvMode.on) onPlay else onOpen) // remote không tới được nút Phát nằm chồng lên thẻ
     ) {
         // nền: ảnh ghép mờ dưới lớp chuyển màu tím
         CollageCover(cover, Modifier.fillMaxSize(), Icons.Rounded.AutoAwesome)
@@ -182,7 +183,7 @@ private fun FeaturedCard(title: String, sub: String, cover: List<Song>, onPlay: 
         }
         Box(
             Modifier.align(Alignment.BottomEnd).padding(18.dp).size(52.dp).clip(CircleShape)
-                .background(Color.White).clickable(onClick = onPlay),
+                .background(Color.White).then(if (TvMode.on) Modifier else Modifier.clickable(onClick = onPlay)),
             contentAlignment = Alignment.Center
         ) { Icon(Icons.Rounded.PlayArrow, "Phát", tint = PmSecondary, modifier = Modifier.size(32.dp)) }
     }
@@ -192,7 +193,7 @@ private fun FeaturedCard(title: String, sub: String, cover: List<Song>, onPlay: 
 private fun SongCards(vm: PlayerVM, songs: List<Song>, source: String, counts: Boolean = false) {
     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         itemsIndexed(songs, key = { _, s -> source + s.mediaId }) { i, s ->
-            Column(Modifier.width(136.dp).clickable { vm.playList(songs, i, source = source) }) {
+            Column(Modifier.width(136.dp).tvRemember().clickable { vm.playList(songs, i, source = source) }) {
                 SongArt(s.uri, null, Modifier.size(136.dp), 14.dp)
                 Text(s.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))

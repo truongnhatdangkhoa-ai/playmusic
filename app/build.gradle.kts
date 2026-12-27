@@ -10,13 +10,14 @@ android {
 
     defaultConfig {
         applicationId = "com.playmusic.app"
-        minSdk = 26
+        minSdk = 24 // Android 7: nhiều box TV vẫn dùng bản này
         targetSdk = 34
         versionCode = (findProperty("versionCode") as String?)?.toInt() ?: 1
         versionName = (findProperty("versionName") as String?) ?: "1.0.0"
-        // Chỉ chip arm64 (hầu hết điện thoại từ ~2017) để APK nhẹ, tải cập nhật nhanh hơn
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        ndk { abiFilters += listOf("arm64-v8a") }
+        // Mặc định chỉ chip arm64 (hầu hết điện thoại từ ~2017) để APK nhẹ, tải cập nhật nhanh hơn.
+        // Bản TV/box thêm 32-bit: -Pabis=arm64-v8a,armeabi-v7a (đa số TV, box chạy Android 32-bit)
+        ndk { abiFilters += ((findProperty("abis") as String?) ?: "arm64-v8a").split(",") }
     }
 
     signingConfigs {
@@ -53,6 +54,12 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+
+    // chặn dùng nhầm hàm của Android mới trên máy Android 7
+    lint {
+        checkOnly += "NewApi"
+        abortOnError = true
+    }
 
     packaging {
         jniLibs { useLegacyPackaging = true }

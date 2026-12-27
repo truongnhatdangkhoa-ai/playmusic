@@ -37,7 +37,7 @@ fun LyricsSearchSheet(vm: PlayerVM, onDismiss: () -> Unit) {
     }
     var q by remember(initial) { mutableStateOf(initial) }
     LaunchedEffect(initial) { if (initial.isNotBlank()) vm.searchLyricsManual(initial) }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
+    PmSheet(onDismiss) {
         Column(Modifier.padding(horizontal = 20.dp)) {
             Text("Tìm lời bài hát", style = MaterialTheme.typography.titleLarge)
             Text("Sửa tên bài / ca sĩ cho đúng rồi tìm. Chọn một kết quả, app sẽ nhớ cho bài này.",

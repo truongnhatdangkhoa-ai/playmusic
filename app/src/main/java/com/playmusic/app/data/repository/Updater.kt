@@ -31,6 +31,10 @@ data class UpdateInfo(val version: String, val code: Int, val apkUrl: String)
 object Updater {
     private const val LATEST = "https://api.github.com/repos/truongnhatdangkhoa-ai/playmusic/releases/latest"
 
+    /** tên file trong bản phát hành: bản điện thoại (64-bit) và bản TV/box (32-bit và 64-bit) */
+    private const val PHONE_APK = "PlayMusic.apk"
+    private const val TV_APK = "PlayMusic-TV.apk"
+
     suspend fun check(): UpdateInfo? = withContext(Dispatchers.IO) {
         val conn = URL(LATEST).openConnection() as HttpURLConnection
         try {
@@ -43,13 +47,12 @@ object Updater {
             val code = tag.substringAfterLast('.').toIntOrNull() ?: return@withContext null
             if (code <= BuildConfig.VERSION_CODE) return@withContext null
             val assets = json.optJSONArray("assets") ?: return@withContext null
-            for (i in 0 until assets.length()) {
-                val a = assets.getJSONObject(i)
-                if (a.optString("name").endsWith(".apk")) {
-                    return@withContext UpdateInfo(tag, code, a.getString("browser_download_url"))
-                }
-            }
-            null
+            val apks = (0 until assets.length()).map { assets.getJSONObject(it) }.filter { it.optString("name").endsWith(".apk") }
+            // app đang chạy 32-bit (đa số TV, box): chỉ bản TV có thư viện 32-bit, cài bản điện thoại sẽ hỏng
+            val want = if (android.os.Process.is64Bit()) PHONE_APK else TV_APK
+            val a = apks.firstOrNull { it.optString("name") == want }
+                ?: (if (want == PHONE_APK) apks.firstOrNull() else null) ?: return@withContext null
+            UpdateInfo(tag, code, a.getString("browser_download_url"))
         } finally {
             conn.disconnect()
         }
@@ -112,7 +115,7 @@ object Updater {
     fun installDownloaded(ctx: Context): Boolean {
         val id = prefs(ctx).getLong("upd_id", -1L)
         if (id < 0) return false
-        if (!ctx.packageManager.canRequestPackageInstalls()) {
+        if (android.os.Build.VERSION.SDK_INT >= 26 && !ctx.packageManager.canRequestPackageInstalls()) {
             ctx.startActivity(
                 Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}"))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

@@ -29,6 +29,7 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.unit.dp
@@ -106,6 +107,11 @@ class MainActivity : ComponentActivity() {
                 2 -> false
                 else -> androidx.compose.foundation.isSystemInDarkTheme()
             }
+            // tự bật giao diện TV trên máy không nhận ra là TV: giữ màn hình ngang
+            LaunchedEffect(vm.tvPref) {
+                requestedOrientation = if (vm.tvPref == 1) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
             LaunchedEffect(dark) {
                 val t = android.graphics.Color.TRANSPARENT
                 val style = if (dark) SystemBarStyle.dark(t) else SystemBarStyle.light(t, t)
@@ -118,7 +124,7 @@ class MainActivity : ComponentActivity() {
                 androidx.compose.runtime.CompositionLocalProvider(
                     androidx.compose.material3.LocalContentColor provides androidx.compose.material3.MaterialTheme.colorScheme.onBackground
                 ) {
-                    AppRoot(vm)
+                    TvEnvironment(dark) { AppRoot(vm) }
                     if (vm.inPip) PipVideo(vm)
                 }
             }
@@ -126,9 +132,10 @@ class MainActivity : ComponentActivity() {
     }
 
     // ---- Video thu nhỏ ngoài app ----
-    private val canPip get() = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+    private val canPip get() = Build.VERSION.SDK_INT >= 26 && !TvMode.on && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
     private fun wantPip() = ready && canPip && vm.pipOn && vm.videoItem != null && vm.videoPlaying
 
+    @androidx.annotation.RequiresApi(26)
     private fun pipParams(): android.app.PictureInPictureParams {
         val size = vm.videoPlayer?.videoSize
         val ratio = if (size != null && size.width > 0 && size.height > 0) size.width.toFloat() / size.height else 16f / 9f
@@ -145,11 +152,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun updatePipParams() {
-        if (canPip) try { setPictureInPictureParams(pipParams()) } catch (_: Exception) {}
+        if (Build.VERSION.SDK_INT >= 26 && canPip) try { setPictureInPictureParams(pipParams()) } catch (_: Exception) {}
     }
 
     fun enterPip() {
-        if (ready && canPip && vm.videoItem != null) try { enterPictureInPictureMode(pipParams()) } catch (_: Exception) {}
+        if (Build.VERSION.SDK_INT >= 26 && ready && canPip && vm.videoItem != null) try { enterPictureInPictureMode(pipParams()) } catch (_: Exception) {}
     }
 
     override fun onUserLeaveHint() {
@@ -157,6 +164,7 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT < 31 && wantPip()) enterPip()
     }
 
+    @androidx.annotation.RequiresApi(26)
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         if (!ready) return
@@ -169,6 +177,8 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         BgWork.visible = false
+        // TV không có khung thu nhỏ: rời app thì dừng video (nhạc vẫn phát)
+        if (ready && TvMode.on && !isChangingConfigurations) vm.videoPlayer?.pause()
         if (ready && vm.recording && !isChangingConfigurations) vm.stopRecording()
     }
     override fun onDestroy() {
@@ -192,8 +202,8 @@ private fun hasAudioPermission(ctx: Context): Boolean {
 
 /** Màn hình phủ kín: giữ mọi cú chạm lại, chạm chỗ trống không rơi xuống danh sách nằm bên dưới */
 @Composable
-private fun Cover(content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize().pointerInput(Unit) {}) { content() }
+private fun Cover(active: Boolean, content: @Composable () -> Unit) {
+    TvFocusArea(active, Modifier.fillMaxSize().pointerInput(Unit) {}) { content() }
 }
 
 @Composable
@@ -249,9 +259,36 @@ fun AppRoot(vm: PlayerVM) {
 
     val cs = androidx.compose.material3.MaterialTheme.colorScheme
     // có màn hình phủ kín bên trên: dòng nhắn phải hiện trên màn hình đó, không nằm khuất phía dưới
-    val covered = vm.showSearch || showNow || vm.carMode || vm.showKaraoke || (vm.videoItem != null && !vm.videoMinimized)
+    val video = vm.videoItem != null && !vm.videoMinimized
+    val covered = vm.showSearch || showNow || vm.carMode || vm.showKaraoke || video
+    val tv = TvMode.on
     Box(Modifier.fillMaxSize().background(cs.background)) {
-        Scaffold(
+        val items = listOf(
+            Triple("Trang chủ", Icons.Rounded.Home, TAB_HOME),
+            Triple("Thư viện", Icons.Rounded.LibraryMusic, TAB_LIBRARY),
+            Triple("Karaoke", Icons.Rounded.Mic, TAB_KARAOKE),
+            Triple("YouTube", Icons.Rounded.SmartDisplay, TAB_YOUTUBE),
+            Triple("Cài đặt", Icons.Rounded.Settings, TAB_SETTINGS),
+        )
+        fun openTab(idx: Int) { if (vm.mainTab == idx && idx == TAB_LIBRARY) vm.libSub = null; vm.mainTab = idx }
+        val screen: @Composable () -> Unit = {
+            when (vm.mainTab) {
+                TAB_HOME -> HomeScreen(vm, granted) { launcher.launch(perms) }
+                TAB_LIBRARY -> LibraryScreen(vm, granted) { launcher.launch(perms) }
+                TAB_KARAOKE -> KaraokeTab(vm, granted) { launcher.launch(perms) }
+                TAB_YOUTUBE -> YouTubeScreen(vm)
+                else -> SettingsScreen(vm)
+            }
+        }
+        if (tv) TvFocusArea(!covered, Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 14.dp)) {
+                TvRail(items, vm.mainTab) { openTab(it) }
+                Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                    Box(Modifier.weight(1f)) { screen() }
+                    MiniPlayer(vm) { showNow = true }
+                }
+            }
+        } else Scaffold(
             containerColor = Color.Transparent,
             contentColor = cs.onBackground,
             snackbarHost = { if (!covered) SnackbarHost(snack) },
@@ -259,17 +296,10 @@ fun AppRoot(vm: PlayerVM) {
                 Column(Modifier.background(Brush.verticalGradient(listOf(Color.Transparent, cs.background)))) {
                     MiniPlayer(vm) { showNow = true }
                     NavigationBar(containerColor = cs.surface, tonalElevation = 0.dp) {
-                        val items = listOf(
-                            Triple("Trang chủ", Icons.Rounded.Home, TAB_HOME),
-                            Triple("Thư viện", Icons.Rounded.LibraryMusic, TAB_LIBRARY),
-                            Triple("Karaoke", Icons.Rounded.Mic, TAB_KARAOKE),
-                            Triple("YouTube", Icons.Rounded.SmartDisplay, TAB_YOUTUBE),
-                            Triple("Cài đặt", Icons.Rounded.Settings, TAB_SETTINGS),
-                        )
                         items.forEach { (label, icon, idx) ->
                             NavigationBarItem(
                                 selected = vm.mainTab == idx,
-                                onClick = { if (vm.mainTab == idx && idx == TAB_LIBRARY) vm.libSub = null; vm.mainTab = idx },
+                                onClick = { openTab(idx) },
                                 icon = { Icon(icon, label) },
                                 label = { Text(label, maxLines = 1, style = androidx.compose.material3.MaterialTheme.typography.labelSmall) },
                                 colors = NavigationBarItemDefaults.colors(
@@ -286,19 +316,13 @@ fun AppRoot(vm: PlayerVM) {
             }
         ) { pad ->
             Box(Modifier.padding(pad).statusBarsPadding()) {
-                when (vm.mainTab) {
-                    TAB_HOME -> HomeScreen(vm, granted) { launcher.launch(perms) }
-                    TAB_LIBRARY -> LibraryScreen(vm, granted) { launcher.launch(perms) }
-                    TAB_KARAOKE -> KaraokeTab(vm, granted) { launcher.launch(perms) }
-                    TAB_YOUTUBE -> YouTubeScreen(vm)
-                    else -> SettingsScreen(vm)
-                }
+                screen()
             }
         }
-        if (vm.showSearch) Cover { GlobalSearchScreen(vm) { vm.showSearch = false } }
+        if (vm.showSearch) Cover(!showNow && !video && !vm.carMode && !vm.showKaraoke) { GlobalSearchScreen(vm) { vm.showSearch = false } }
         if (showNow) {
             BackHandler { showNow = false }
-            Cover { NowPlayingScreen(vm) { showNow = false } }
+            Cover(!video && !vm.carMode && !vm.showKaraoke) { NowPlayingScreen(vm) { showNow = false } }
         }
         vm.videoItem?.let { v ->
             if (vm.videoMinimized) {
@@ -309,12 +333,12 @@ fun AppRoot(vm: PlayerVM) {
                         .padding(end = 12.dp, bottom = if (vm.current != null) 190.dp else 96.dp)
                 )
             } else {
-                Cover { VideoScreen(vm, v) }
+                Cover(!vm.carMode && !vm.showKaraoke) { VideoScreen(vm, v) }
             }
         }
-        if (vm.carMode) Cover { CarModeScreen(vm) { vm.carMode = false } }
-        if (vm.showKaraoke) Cover { KaraokeScreen(vm) { vm.exitKaraoke() } }
-        if (covered) SnackbarHost(snack, Modifier.align(androidx.compose.ui.Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp))
+        if (vm.carMode) Cover(!vm.showKaraoke) { CarModeScreen(vm) { vm.carMode = false } }
+        if (vm.showKaraoke) Cover(true) { KaraokeScreen(vm) { vm.exitKaraoke() } }
+        if (covered || tv) SnackbarHost(snack, Modifier.align(androidx.compose.ui.Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp))
     }
 
     vm.update?.let { info ->

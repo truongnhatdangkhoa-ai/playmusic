@@ -156,5 +156,5 @@ fun TakeSheet(vm: PlayerVM, take: Take) {
 @Composable
 private fun MixSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, text: String, onChange: (Float) -> Unit) {
     Row { Text(label, Modifier.weight(1f)); Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-    Slider(value = value, onValueChange = onChange, valueRange = range)
+    PmSlider(value = value, onValueChange = onChange, valueRange = range)
 }

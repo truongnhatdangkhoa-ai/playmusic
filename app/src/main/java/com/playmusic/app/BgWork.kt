@@ -91,7 +91,7 @@ object BgWork {
         if (v != null) v.status = msg
         if (v != null && visible) return
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel("done", "Việc đã xong", NotificationManager.IMPORTANCE_DEFAULT))
+        if (android.os.Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel("done", "Việc đã xong", NotificationManager.IMPORTANCE_DEFAULT))
         val n = NotificationCompat.Builder(ctx, "done")
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle("PlayMusic")
@@ -125,7 +125,7 @@ class WorkService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        getSystemService(NotificationManager::class.java)
+        if (android.os.Build.VERSION.SDK_INT >= 26) getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel(CHANNEL, "Đang xử lý", NotificationManager.IMPORTANCE_LOW))
         wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PlayMusic:work")
             .apply { setReferenceCounted(false); acquire(60 * 60_000L) }
