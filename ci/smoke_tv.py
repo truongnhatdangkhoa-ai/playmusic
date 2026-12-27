@@ -128,7 +128,7 @@ def t_kara():
     open("lrc.json", "w").write(json.dumps({"syncedLyrics": "\n".join(lrc)}, ensure_ascii=False))
     open("m.json", "w").write(json.dumps({"id": f"local:{sid}", "title": "Bai Thu Mot", "artist": "CI", "yt": ""}))
     seed({"ci/media/song1.m4a": f"karaoke@local_{sid}.m4a", "m.json": f"karaoke@local_{sid}.json", "lrc.json": f"lyrics@m_local_{sid}.json"}); start()
-    tab("Karaoke"); key("right"); find("Trên máy"); go("right", "Beat (1)", 5); key("ok"); go("down", "Bai Thu Mot"); shot("beats")
+    tab("Karaoke"); key("right"); find("YouTube"); go("right", "Beat (1)", 5); key("ok"); go("down", "Bai Thu Mot"); shot("beats")
     key("right"); f = focus(); assert "Hát" in f, f; key("ok"); time.sleep(3); shot("karaoke"); s = screen(); assert "Beat AI" in s, s[:500]
     f = focus(); assert f and "Phát/Tạm dừng" in f, f"ô được chọn lúc mở: {f}"
     key("down"); go("left", "Hạ tông", 6); go("right", "Tăng tông", 4); key("ok", 2); s = screen(); assert "+2" in s, "tông không đổi"; shot("karaoke_tone")

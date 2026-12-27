@@ -44,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -166,6 +167,7 @@ fun TvFocusArea(active: Boolean, modifier: Modifier = Modifier, content: @Compos
     val area = remember { FocusRequester() }
     var has by remember { mutableStateOf(false) }
     val saved = remember { arrayOfNulls<FocusRequester>(1) }
+    val inside by rememberUpdatedState(active)
     LaunchedEffect(active, has) {
         if (!active) { if (saved[0] == null) saved[0] = TvMode.last; return@LaunchedEffect }
         if (has) { saved[0] = null; return@LaunchedEffect }
@@ -180,7 +182,8 @@ fun TvFocusArea(active: Boolean, modifier: Modifier = Modifier, content: @Compos
     }
     Box(
         modifier.focusRequester(area).onFocusChanged { has = it.hasFocus }
-            .focusProperties { exit = { FocusRequester.Cancel } }
+            // bị màn hình khác phủ lên thì phải nhường quyền chọn ô cho màn hình đó
+            .focusProperties { exit = { if (inside) FocusRequester.Cancel else FocusRequester.Default } }
             .focusGroup(),
         content = content
     )
