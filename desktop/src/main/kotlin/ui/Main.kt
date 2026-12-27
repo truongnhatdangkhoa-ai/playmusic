@@ -53,7 +53,7 @@ fun main() {
     val app = App(home, cache, music)
 
     application(exitProcessOnExit = false) {
-        val state = rememberWindowState(size = DpSize(1240.dp, 800.dp), position = androidx.compose.ui.window.WindowPosition(Alignment.Center))
+        val state = rememberWindowState(size = remember { java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds.let { DpSize(minOf(1240, it.width).dp, minOf(800, it.height).dp) } }, position = androidx.compose.ui.window.WindowPosition(Alignment.Center))
         val exit = { app.close(); exitApplication() }
         LaunchedEffect(app.fullscreen) {
             if (app.fullscreen) state.placement = WindowPlacement.Fullscreen else if (state.placement == WindowPlacement.Fullscreen) state.placement = WindowPlacement.Floating

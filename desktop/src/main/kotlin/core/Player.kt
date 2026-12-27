@@ -135,20 +135,26 @@ class VideoFrames(private val src: String, private val startMs: Long, val w: Int
     companion object { const val FPS = 30 }
     @Volatile private var dead = false
     @Volatile private var proc: Process? = null
+    @Volatile private var sock: java.net.Socket? = null
     @Volatile var shown = 0; private set
     init { isDaemon = true; start() }
-    fun kill() { dead = true; proc?.destroyForcibly() }
+    // hình đi qua cổng nội bộ thay vì ống dẫn: ống dẫn của Java trên Windows chỉ 4 KB, không kịp 30 hình/giây
+    private val door = java.net.ServerSocket().apply { receiveBufferSize = 1 shl 22; bind(java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 1) }
+    fun kill() { dead = true; proc?.destroyForcibly(); try { door.close(); sock?.close() } catch (_: Exception) {} }
 
     override fun run() {
         try {
-            val p = Ffmpeg.start("-ss", "%.3f".format(java.util.Locale.US, startMs / 1000.0), "-i", src, "-an",
-                "-vf", "fps=$FPS,scale=$w:$h:force_original_aspect_ratio=decrease,pad=$w:$h:(ow-iw)/2:(oh-ih)/2", "-f", "rawvideo", "-pix_fmt", "bgra", "pipe:1")
+            val p = Ffmpeg.start("-y", "-ss", "%.3f".format(java.util.Locale.US, startMs / 1000.0), "-i", src, "-an",
+                "-vf", "fps=$FPS,scale=$w:$h:force_original_aspect_ratio=decrease,pad=$w:$h:(ow-iw)/2:(oh-ih)/2", "-f", "rawvideo", "-pix_fmt", "bgra", "tcp://127.0.0.1:${door.localPort}")
             proc = p
             if (dead) { p.destroyForcibly(); return }
             Thread { try { p.errorStream.readAllBytes() } catch (_: Exception) {} }.apply { isDaemon = true; start() }
-            val size = w * h * 4
+            // ffmpeg hỏng trước khi nối được thì thôi chờ
+            Thread { try { p.waitFor() } catch (_: Exception) {}; Thread.sleep(300); try { door.close() } catch (_: Exception) {} }.apply { isDaemon = true; start() }
+            val link = door.accept(); sock = link
+            val size = w * h * 4; var last = 0L
             var i = 0L
-            val input = java.io.BufferedInputStream(p.inputStream, 1 shl 20)
+            val input = link.getInputStream()
             // hai vùng nhớ luân phiên: vùng đang hiện không bị ghi đè
             val bufs = Array(2) { ByteArray(size) }
             while (!dead) {
@@ -157,9 +163,11 @@ class VideoFrames(private val src: String, private val startMs: Long, val w: Int
                 val at = startMs + i * 1000 / FPS
                 i++
                 while (!dead && clock() < at) sleep((at - clock()).coerceIn(1, 40))
-                if (clock() - at > 120 && shown > 0) continue // trễ thì bỏ khung cho kịp tiếng
-                if (!dead) { onFrame(b); shown++ }
+                // trễ thì bỏ bớt khung cho kịp tiếng, nhưng luôn có hình mới ít nhất mỗi 0,2 giây
+                val now = System.nanoTime() / 1_000_000
+                if (clock() - at > 120 && now - last < 200) continue
+                if (!dead) { onFrame(b); shown++; last = now }
             }
-        } catch (_: Exception) {} finally { proc?.destroyForcibly() }
+        } catch (_: Exception) {} finally { kill() }
     }
 }

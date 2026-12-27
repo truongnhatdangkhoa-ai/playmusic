@@ -28,7 +28,7 @@ class TvTest {
     /** Chép dữ liệu thử vào bộ nhớ riêng của app (máy ảo TV mới không cho quyền root) */
     @Test fun prepare() {
         val files = java.io.File("/data/local/tmp/pm").listFiles().orEmpty()
-        assertTrue("không có dữ liệu thử", files.isNotEmpty())
+        assumeTrue("không có dữ liệu thử", files.isNotEmpty())
         // tên dạng karaoke@local_1.m4a: thư mục và tên file
         for (f in files) {
             val (dir, file) = f.name.split("@")

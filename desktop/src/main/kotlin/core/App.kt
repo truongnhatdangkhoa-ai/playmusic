@@ -70,9 +70,13 @@ class App(home: File, cache: File, val musicDir: File) {
 
     // ---- YouTube ----
     private fun item(id: String) = YtItem(id, "", "", 0, "", "https://www.youtube.com/watch?v=$id")
-    val proxy = YtProxy(File(cache, "youtube")) { id, kind, retry ->
-        if (retry) NewPipeSource.forget(id)
-        runBlocking { if (kind == "audio") NewPipeSource.audio(item(id)).url else NewPipeSource.video(item(id), kind.drop(1).toInt()).videoUrl }
+    private val ytdlp = YtDlp(File(cache, "tools"))
+    val proxy = YtProxy(File(cache, "youtube")) { id, kind, attempt ->
+        val height = if (kind == "audio") null else kind.drop(1).toInt()
+        if (attempt > 0) NewPipeSource.forget(id)
+        if (attempt >= 2) ytdlp.link(id, height)
+        else try { runBlocking { if (height == null) NewPipeSource.audio(item(id)).url else NewPipeSource.video(item(id), height).videoUrl } }
+        catch (e: Exception) { try { ytdlp.link(id, height) } catch (e2: Exception) { e.addSuppressed(e2); throw e } }
     }
     var query by mutableStateOf("")
     var results by mutableStateOf<List<YtItem>>(emptyList()); private set
@@ -271,7 +275,8 @@ class App(home: File, cache: File, val musicDir: File) {
         }
     }
     private fun failed(m: String) {
-        say("Không phát được: ${current?.title ?: ""}. $m")
+        val why = if (current?.ytId != null) proxy.lastError ?: m else m
+        say("Không phát được: ${current?.title ?: ""}. $why")
         // bỏ qua bài hỏng, nhưng không chạy mãi khi mất mạng
         if (++failures <= 3 && nextIndex() != null && nextIndex() != index) scope.launch { delay(1500); nextIndex()?.let { start(it) } }
     }

@@ -28,9 +28,10 @@ class SelfTest(private val dir: File) {
         Ffmpeg.run("-f", "lavfi", "-i", "testsrc2=s=1280x720:r=30:d=12", "-c:v", "mpeg4", "-q:v", "4", File(dir, "clip.mp4").path)
     }
 
+    private var info: () -> String = { "" }
     private suspend fun until(what: String, sec: Int = 15, ok: () -> Boolean) {
         val end = System.currentTimeMillis() + sec * 1000L
-        while (!ok()) { if (System.currentTimeMillis() > end) error("hết thời gian chờ: $what"); delay(50) }
+        while (!ok()) { if (System.currentTimeMillis() > end) error("hết thời gian chờ: $what; ${info()}"); delay(50) }
     }
 
     suspend fun run(app: App, w: ComposeWindow, @Suppress("UNUSED_PARAMETER") st: androidx.compose.ui.window.WindowState) {
@@ -43,8 +44,9 @@ class SelfTest(private val dir: File) {
         }
         suspend fun step(name: String, must: Boolean = true, f: suspend () -> String) {
             try { log("OK    $name: ${f()}") }
-            catch (e: Throwable) { log((if (must) "FAIL  " else "BỎ QUA ") + "$name: $e\n" + e.stackTrace.take(6).joinToString("\n") { "      at $it" }); if (must) File(dir, "FAILED").writeText(name); shot("fail") }
+            catch (e: Throwable) { app.testVideo = null; log((if (must) "FAIL  " else "BỎ QUA ") + "$name: $e\n" + e.stackTrace.take(6).joinToString("\n") { "      at $it" }); if (must) File(dir, "FAILED").writeText(name); shot("fail") }
         }
+        info = { "vị trí ${app.pos}, phát ${app.playing}, hình ${app.videoFrames?.shown}, báo: ${app.status}, YouTube: ${app.proxy.lastError}" }
         delay(2500)
         step("Mở app, quét thư viện") {
             until("3 bài") { !app.scanning && app.songs.size == 3 }
@@ -59,7 +61,7 @@ class SelfTest(private val dir: File) {
             app.seek(10_000); until("tua") { app.pos in 10_300..12_500 }
             app.setTone(2, 1.5f); val b = app.pos; val t0 = System.nanoTime(); delay(3000)
             val r = (app.pos - b) / ((System.nanoTime() - t0) / 1e6); check(r in 1.1..1.6) { "tốc độ thực $r" }
-            app.setTone(0, 1f); app.next(); until("bài kế") { app.pos in 300..4000 && app.index >= 0 }; shot("playing")
+            app.setTone(0, 1f); app.play(app.songs, 0); val id0 = app.current!!.id; app.next(); until("bài kế") { app.pos in 300..4000 && app.current!!.id != id0 }; shot("playing")
             "tốc độ đo được %.2f".format(r)
         }
         step("Hết bài tự sang bài kế") {
