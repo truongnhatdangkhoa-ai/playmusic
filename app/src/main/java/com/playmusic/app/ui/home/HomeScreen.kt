@@ -44,9 +44,10 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun HomeScreen(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
     var menu by remember { mutableStateOf<Song?>(null) }
-    val recent = vm.recentSongs
-    val most = vm.mostPlayed(12)
-    val fresh = vm.newlyAdded(12)
+    val recent = remember(vm.library, vm.recentIds) { vm.recentSongs }
+    val most = remember(vm.library, vm.statsVersion) { vm.mostPlayed(12) }
+    val fresh = remember(vm.library) { vm.newlyAdded(12) }
+    var creating by remember { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize()) {
         // ---- Đầu trang ----
         item {
@@ -149,7 +150,7 @@ fun HomeScreen(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
                     }
                 }
                 item {
-                    Column(Modifier.width(136.dp).clickable { vm.openLibrary(1) }) {
+                    Column(Modifier.width(136.dp).clickable { creating = true }) {
                         Box(Modifier.size(136.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
                             contentAlignment = Alignment.Center) {
                             Icon(Icons.Rounded.Add, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(40.dp))
@@ -162,6 +163,7 @@ fun HomeScreen(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
         }
         item { Spacer(Modifier.height(20.dp)) }
     }
+    if (creating) NameDialog("Playlist mới", "", "Tạo", { vm.createPlaylist(it); creating = false }, { creating = false })
     menu?.let { SongActionsSheet(vm, it) { menu = null } }
 }
 

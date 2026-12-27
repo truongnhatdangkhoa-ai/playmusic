@@ -24,6 +24,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
@@ -84,13 +85,14 @@ object VideoDownloader {
                 val vTotal = Uri.parse(pick.videoUrl).getQueryParameter("clen")?.toLongOrNull() ?: 0L
                 val aTotal = pick.audioUrl?.let { Uri.parse(it).getQueryParameter("clen")?.toLongOrNull() } ?: 0L
                 val all = (vTotal + aTotal).coerceAtLeast(1)
-                fetchYtTo(pick.videoUrl, vFile) { done, _ -> onProgress((done * 95f / all).coerceAtMost(95f)) }
+                fetchYtTo(pick.videoUrl, vFile) { done, _ -> ensureActive(); onProgress((done * 95f / all).coerceAtMost(95f)) }
                 pick.audioUrl?.let { url ->
-                    fetchYtTo(url, aFile) { done, _ -> onProgress(((vTotal + done) * 95f / all).coerceAtMost(95f)) }
+                    fetchYtTo(url, aFile) { done, _ -> ensureActive(); onProgress(((vTotal + done) * 95f / all).coerceAtMost(95f)) }
                 }
                 val safe = item.title.replace(Regex("[\\\\/:*?\"<>|]"), " ").trim().take(90).ifBlank { item.id }
                 val out = File(dir, "$safe (${pick.label}).mp4")
                 if (pick.audioUrl != null) mux(vFile, aFile, out) else vFile.renameTo(out)
+                ensureActive()
                 onProgress(98f)
                 save(ctx, out)
                 onProgress(100f)
@@ -146,7 +148,9 @@ object VideoDownloader {
             }
             val uri = r.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
                 ?: error("Không tạo được file video")
-            r.openOutputStream(uri)!!.use { o -> file.inputStream().use { it.copyTo(o) } }
+            try {
+                r.openOutputStream(uri)!!.use { o -> file.inputStream().use { it.copyTo(o) } }
+            } catch (e: Exception) { r.delete(uri, null, null); throw e } // hết bộ nhớ: không để lại file dở
             values.clear()
             values.put(MediaStore.Video.Media.IS_PENDING, 0)
             r.update(uri, values, null, null)

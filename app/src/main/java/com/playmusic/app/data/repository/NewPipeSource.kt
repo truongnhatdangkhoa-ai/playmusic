@@ -107,7 +107,7 @@ object NewPipeSource {
         result.relatedItems.filterIsInstance<StreamInfoItem>().mapNotNull { s ->
             val id = idOf(s.url) ?: return@mapNotNull null
             toItem(id, s.name, s.uploaderName, s.duration)
-        }
+        }.distinctBy { it.id } // YouTube đôi khi trả trùng bài, danh sách trùng mã làm app tự đóng
     }
 
     /** Bài/video liên quan mà YouTube đề xuất cho một bài (như cột "Tiếp theo" của YouTube). */
@@ -117,7 +117,7 @@ object NewPipeSource {
             val id = idOf(s.url) ?: return@mapNotNull null
             if (s.duration <= 0) return@mapNotNull null // bỏ phát trực tiếp
             toItem(id, s.name, s.uploaderName, s.duration)
-        }
+        }.distinctBy { it.id } // YouTube đôi khi trả trùng bài, danh sách trùng mã làm app tự đóng
     }
 
     /**

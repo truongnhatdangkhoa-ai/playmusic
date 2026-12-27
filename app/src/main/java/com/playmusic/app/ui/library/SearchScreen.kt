@@ -41,9 +41,12 @@ fun GlobalSearchScreen(vm: PlayerVM, onClose: () -> Unit) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { try { focus.requestFocus() } catch (_: Exception) {} }
     val p = Taste.plain(q.trim())
-    val songs = if (p.isEmpty()) emptyList() else vm.library.filter {
-        Taste.plain(it.title).contains(p) || Taste.plain(it.artist).contains(p) || Taste.plain(it.album).contains(p) || Taste.plain(it.folder).contains(p)
-    }.take(100)
+    val songs = remember(vm.library, p) {
+        if (p.isEmpty()) emptyList() else {
+            val folders = HashMap<String, Boolean>() // nhiều bài chung một thư mục: chỉ so tên thư mục một lần
+            vm.library.filter { s -> s.searchText.contains(p) || folders.getOrPut(s.folder) { Taste.plain(s.folder).contains(p) } }.take(100)
+        }
+    }
     val lists = if (p.isEmpty()) emptyList() else vm.playlists.filter { Taste.plain(it.name).contains(p) }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
         Row(Modifier.padding(start = 4.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {

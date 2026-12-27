@@ -128,6 +128,26 @@ fun ArtBackdrop(vm: PlayerVM) {
     }
 }
 
+/** Thanh thời gian, tách riêng để mỗi nhịp cập nhật chỉ vẽ lại phần này chứ không phải cả màn hình */
+@Composable
+private fun SeekBar(vm: PlayerVM) {
+    val cs = MaterialTheme.colorScheme
+    var drag by remember { mutableStateOf<Float?>(null) }
+    val dur = vm.durationMs.coerceAtLeast(1L)
+    Slider(
+        value = drag ?: (vm.positionMs.toFloat() / dur).coerceIn(0f, 1f),
+        onValueChange = { drag = it },
+        onValueChangeFinished = { drag?.let { vm.seekTo((it * dur).toLong()) }; drag = null },
+        colors = SliderDefaults.colors(thumbColor = cs.primary, activeTrackColor = cs.primary,
+            inactiveTrackColor = cs.onBackground.copy(alpha = 0.18f))
+    )
+    Row(Modifier.fillMaxWidth()) {
+        Text(formatTime(drag?.let { (it * dur).toLong() } ?: vm.positionMs), color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.weight(1f))
+        Text(formatTime(vm.durationMs), color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NowPlayingScreen(vm: PlayerVM, onClose: () -> Unit) {
@@ -142,8 +162,6 @@ fun NowPlayingScreen(vm: PlayerVM, onClose: () -> Unit) {
     var showLyrics by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var addTo by remember { mutableStateOf<Song?>(null) }
-    var drag by remember { mutableStateOf<Float?>(null) }
-    val dur = vm.durationMs.coerceAtLeast(1L)
     val timerActive = remaining != null || endOfTrack || tracksLeft != null
     val song = vm.currentLocalSong()
     val ytItem = vm.currentYtItem()
@@ -211,18 +229,7 @@ fun NowPlayingScreen(vm: PlayerVM, onClose: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(10.dp))
-            Slider(
-                value = drag ?: (vm.positionMs.toFloat() / dur).coerceIn(0f, 1f),
-                onValueChange = { drag = it },
-                onValueChangeFinished = { drag?.let { vm.seekTo((it * dur).toLong()) }; drag = null },
-                colors = SliderDefaults.colors(thumbColor = cs.primary, activeTrackColor = cs.primary,
-                    inactiveTrackColor = cs.onBackground.copy(alpha = 0.18f))
-            )
-            Row(Modifier.fillMaxWidth()) {
-                Text(formatTime(drag?.let { (it * dur).toLong() } ?: vm.positionMs), color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                Spacer(Modifier.weight(1f))
-                Text(formatTime(vm.durationMs), color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-            }
+            SeekBar(vm)
             // ---- nút điều khiển ----
             Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { vm.toggleShuffle() }, modifier = Modifier.size(52.dp)) {
@@ -448,7 +455,7 @@ fun LyricsScreen(vm: PlayerVM, onClose: () -> Unit) {
                             modifier = Modifier.clickable { vm.changeLyricOffset(0) }.padding(6.dp))
                         TextButton(onClick = { vm.changeLyricOffset(250) }) { Text("Sớm hơn") }
                     }
-                    SyncedLyrics(r.lines, pos + vm.lyricOffset) { vm.seekTo((it - vm.lyricOffset).coerceAtLeast(0)) }
+                    SyncedLyrics(r.lines, { pos + vm.lyricOffset }) { vm.seekTo((it - vm.lyricOffset).coerceAtLeast(0)) }
                 }
                 r is LyricsResult.Plain -> Text(r.text, style = MaterialTheme.typography.titleMedium, lineHeight = MaterialTheme.typography.titleMedium.lineHeight * 1.3f,
                     modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp))
@@ -472,9 +479,11 @@ private fun LyricsMessage(text: String, action: String, onAction: () -> Unit) {
 }
 
 @Composable
-private fun SyncedLyrics(lines: List<LrcLine>, pos: Long, onSeek: (Long) -> Unit) {
+private fun SyncedLyrics(lines: List<LrcLine>, pos: () -> Long, onSeek: (Long) -> Unit) {
     val state = rememberLazyListState()
-    val current = lines.indexOfLast { it.timeMs <= pos + 250 }.coerceAtLeast(0)
+    val live by rememberUpdatedState(pos)
+    // chỉ vẽ lại khi sang dòng khác
+    val current by remember(lines) { derivedStateOf { val t = live() + 250; lines.indexOfLast { it.timeMs <= t }.coerceAtLeast(0) } }
     LaunchedEffect(current) { state.animateScrollToItem((current - 3).coerceAtLeast(0)) }
     LazyColumn(state = state, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 24.dp, vertical = 120.dp)) {
         itemsIndexed(lines) { i, l ->

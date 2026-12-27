@@ -145,6 +145,7 @@ object KaraokeEngine {
                     tmp.outputStream().use { out ->
                         val buf = ByteArray(64 * 1024)
                         while (true) {
+                            coroutineContext.ensureActive()
                             val n = tar.read(buf)
                             if (n < 0) break
                             out.write(buf, 0, n); md.update(buf, 0, n)
@@ -340,7 +341,7 @@ object KaraokeEngine {
                 }
                 beat = SpleeterCore().accompaniment(left, right, model,
                     { d, t -> onStage("Đang tách giọng hát", d.toFloat() / t) },
-                    { job?.isActive == false })
+                    { job?.ensureActive(); false }) // hủy thì dừng ngay, không báo nhầm là lỗi
             } finally {
                 vs.close(); asess.close(); opts.close()
             }

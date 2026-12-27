@@ -30,12 +30,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.getValue
@@ -73,7 +73,8 @@ fun VinylDisc(
             .onSizeChanged { sizePx = it.width },
         contentAlignment = Alignment.Center
     ) {
-        Box(Modifier.fillMaxSize().rotate(angle.value), contentAlignment = Alignment.Center) {
+        // chỉ xoay lớp đã vẽ sẵn; đọc góc ở đây (không ở ngoài) để khỏi dựng và vẽ lại cả đĩa 60 lần mỗi giây
+        Box(Modifier.fillMaxSize().graphicsLayer { rotationZ = angle.value }, contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxSize()) {
                 val r = size.minDimension / 2
                 val c = center

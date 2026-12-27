@@ -53,7 +53,7 @@ fun KaraokeScreen(vm: PlayerVM, onClose: () -> Unit) {
         view.keepScreenOn = true
         onDispose {
             view.keepScreenOn = false
-            if (act?.requestedOrientation == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) portrait()
+            setLandscape(act, false) // trả lại chế độ xoay bình thường, không khóa dọc cả app
         }
     }
     val cs = MaterialTheme.colorScheme
@@ -68,7 +68,7 @@ fun KaraokeScreen(vm: PlayerVM, onClose: () -> Unit) {
     var pos by remember { mutableLongStateOf(vm.livePosition()) }
     LaunchedEffect(Unit) { while (true) { pos = vm.livePosition(); delay(40) } }
     KaraokeBackdropEffect(vm, land)
-    val lpos = pos + vm.lyricOffset // vị trí dùng cho lời
+    val lpos = { pos + vm.lyricOffset } // vị trí dùng cho lời; đọc muộn để không vẽ lại cả màn hình 25 lần mỗi giây
     var askRecord by remember { mutableStateOf(false) }
     if (askRecord) RecordDialog(vm) { askRecord = false }
     vm.take?.let { TakeSheet(vm, it) }
@@ -78,7 +78,7 @@ fun KaraokeScreen(vm: PlayerVM, onClose: () -> Unit) {
     if (land) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             val r = vm.lyrics
-            KaraokeVideo(vm, (r as? LyricsResult.Synced)?.lines, lpos, Modifier.fillMaxSize(), corner = 0.dp, maxFont = 46.sp)
+            LiveKaraokeVideo(vm, (r as? LyricsResult.Synced)?.lines, lpos, Modifier.fillMaxSize(), corner = 0.dp, maxFont = 46.sp)
             Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { portrait() }) { Icon(Icons.Rounded.ScreenRotation, "Màn hình dọc", tint = Color.White.copy(alpha = 0.8f)) }
                 Text(item?.mediaMetadata?.title?.toString() ?: "", color = Color.White.copy(alpha = 0.8f),
@@ -174,7 +174,7 @@ fun KaraokeScreen(vm: PlayerVM, onClose: () -> Unit) {
                 val r = vm.lyrics
                 when {
                     vm.lyricsLoading -> CircularProgressIndicator(color = PmPrimary)
-                    r is LyricsResult.Synced -> KaraokeVideo(vm, r.lines, lpos, Modifier.fillMaxSize())
+                    r is LyricsResult.Synced -> LiveKaraokeVideo(vm, r.lines, lpos, Modifier.fillMaxSize())
                     r is LyricsResult.Plain -> Text("Bài này chỉ có lời không đồng bộ, lời sẽ không chạy theo nhạc.\n\n" + r.text.take(600),
                         color = Color.White.copy(alpha = 0.8f), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
                     else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -199,20 +199,7 @@ fun KaraokeScreen(vm: PlayerVM, onClose: () -> Unit) {
                     contentAlignment = Alignment.Center) { Icon(Icons.Rounded.FiberManualRecord, "Thu âm", tint = Color.White) }
             }
             // ---- điều khiển ----
-            val dur = vm.durationMs.coerceAtLeast(1L)
-            var drag by remember { mutableStateOf<Float?>(null) }
-            Slider(
-                value = drag ?: (pos.toFloat() / dur).coerceIn(0f, 1f),
-                onValueChange = { drag = it },
-                onValueChangeFinished = { drag?.let { vm.seekTo((it * dur).toLong()) }; drag = null },
-                enabled = !vm.recording,
-                colors = SliderDefaults.colors(thumbColor = PmPrimary, activeTrackColor = PmPrimary, inactiveTrackColor = Color.White.copy(alpha = 0.2f))
-            )
-            Row(Modifier.fillMaxWidth()) {
-                Text(formatTime(pos), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall)
-                Spacer(Modifier.weight(1f))
-                Text(formatTime(vm.durationMs), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall)
-            }
+            KaraokeSeekBar(vm) { pos }
             if (!vm.recording) Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { vm.seekTo((pos - 10_000).coerceAtLeast(0)) }, modifier = Modifier.size(56.dp)) {
                     Icon(Icons.Rounded.Replay10, "Lùi 10 giây", Modifier.size(32.dp), tint = Color.White)
@@ -233,6 +220,31 @@ fun KaraokeScreen(vm: PlayerVM, onClose: () -> Unit) {
         }
     }
 }
+
+/** Thanh thời gian của màn hình hát, vẽ lại riêng */
+@Composable
+private fun KaraokeSeekBar(vm: PlayerVM, pos: () -> Long) {
+    val dur = vm.durationMs.coerceAtLeast(1L)
+    var drag by remember { mutableStateOf<Float?>(null) }
+    Slider(
+        value = drag ?: (pos().toFloat() / dur).coerceIn(0f, 1f),
+        onValueChange = { drag = it },
+        onValueChangeFinished = { drag?.let { vm.seekTo((it * dur).toLong()) }; drag = null },
+        enabled = !vm.recording,
+        colors = SliderDefaults.colors(thumbColor = PmPrimary, activeTrackColor = PmPrimary, inactiveTrackColor = Color.White.copy(alpha = 0.2f))
+    )
+    Row(Modifier.fillMaxWidth()) {
+        Text(formatTime(drag?.let { (it * dur).toLong() } ?: pos()), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.weight(1f))
+        Text(formatTime(vm.durationMs), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+/** Khung chữ chạy, tự đọc vị trí phát để chỉ khung này vẽ lại theo nhạc */
+@Composable
+private fun LiveKaraokeVideo(vm: PlayerVM, lines: List<LrcLine>?, pos: () -> Long, modifier: Modifier,
+                             corner: androidx.compose.ui.unit.Dp = 18.dp, maxFont: androidx.compose.ui.unit.TextUnit = 32.sp) =
+    KaraokeVideo(vm, lines, pos(), modifier, corner, maxFont)
 
 /** Lời kiểu karaoke: dòng trước mờ, dòng đang hát lớn và tô màu dần, hai dòng sau chờ sẵn. */
 @Composable

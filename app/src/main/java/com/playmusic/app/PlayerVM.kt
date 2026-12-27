@@ -30,8 +30,11 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -52,9 +55,17 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     private var controller: MediaController? = null
     private var checkedUpdate = false
     private var restored = false
+    /** Việc lấy link YouTube đang chạy: chỉ giữ lần bấm mới nhất, lần cũ bị hủy để không phát nhầm bài */
+    private var streamJob: Job? = null
+    private var streamSeq = 0
+    /** số bài lỗi liên tiếp đã tự bỏ qua */
+    private var failStreak = 0
 
     // Thư viện và trình phát
     var library by mutableStateOf<List<Song>>(emptyList())
+        private set
+    /** tra bài theo mã, khỏi dựng lại bảng mỗi lần vẽ màn hình */
+    private var libraryById by mutableStateOf<Map<String, Song>>(emptyMap())
     var current by mutableStateOf<MediaItem?>(null)
     var currentIndex by mutableIntStateOf(0)
     var isPlaying by mutableStateOf(false)
@@ -93,10 +104,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         status = if (id in favorites) "Đã thêm vào Yêu thích" else "Đã bỏ khỏi Yêu thích"
     }
     val favoriteSongs: List<Song> get() = library.filter { it.mediaId in favorites }
-    val recentSongs: List<Song> get() {
-        val byId = library.associateBy { it.mediaId }
-        return recentIds.mapNotNull { byId[it] }
-    }
+    val recentSongs: List<Song> get() = libraryById.let { byId -> recentIds.mapNotNull { byId[it] } }
     private fun pushRecent(id: String) {
         if (!id.startsWith("local:")) return
         recentIds = (listOf(id) + recentIds.filter { it != id }).take(30)
@@ -106,7 +114,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         playSource = src
         prefs.edit().putString("play_source", src).apply()
     }
-    fun currentLocalSong(): Song? = current?.mediaId?.let { id -> library.firstOrNull { it.mediaId == id } }
+    fun currentLocalSong(): Song? = current?.mediaId?.let { libraryById[it] }
     fun currentYtItem(): YtItem? = current?.mediaId?.takeIf { it.startsWith("yt:") }?.let { ytItems[it.removePrefix("yt:")] }
 
     // ---- Gợi ý theo thói quen ----
@@ -139,7 +147,9 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     private fun applyLibraryFilter() {
         val hidden = hiddenFolders
         val minMs = minDurationSec * 1000L
-        library = allSongs.filter { it.folder !in hidden && it.durationMs >= minMs }
+        val shown = allSongs.filter { it.folder !in hidden && it.durationMs >= minMs }
+        libraryById = shown.associateBy { it.mediaId }
+        library = shown
     }
 
     fun toggleFolderHidden(path: String) {
@@ -172,7 +182,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     /** Lịch sử nghe kèm thời gian (bài còn trên máy) */
     fun historyEntries(): List<Pair<Song, Long>> {
         statsVersion
-        val byId = library.associateBy { it.mediaId }
+        val byId = libraryById
         return store.history.mapNotNull { e -> byId[e.mediaId]?.let { it to e.at } }
     }
 
@@ -285,13 +295,16 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     }
 
     /** Hết bài YouTube: tự phát bài liên quan chưa nghe (như YouTube). */
-    private fun autoplayNext() {
+    private fun autoplayNext(manual: Boolean = false) {
         val item = currentYtItem() ?: return
-        viewModelScope.launch {
+        cancelStream()
+        streamJob = viewModelScope.launch {
             val heard = taste.heard.take(30).map { it.id }.toSet() + item.id
-            val next = try { NewPipeSource.related(item) } catch (_: Exception) { emptyList() }
-                .firstOrNull { it.id !in heard && it.durationSec in 60..900 }
-            if (next != null) {
+            val related = try { NewPipeSource.related(item) } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+            val next = related.firstOrNull { it.id !in heard && it.durationSec in 60..900 }
+            if (next == null) {
+                if (manual) status = "Không tìm được bài tiếp theo"
+            } else {
                 status = "Tự phát tiếp: ${next.title}"
                 playYoutube(next, source = "Tự phát tiếp")
             }
@@ -351,6 +364,8 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     }
 
     fun goHome() {
+        searchJob?.cancel()
+        searching = false
         onQueryChange("")
         results = emptyList()
         searchError = null
@@ -434,6 +449,14 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
                     .setBufferDurationsMs(20_000, 60_000, 2_000, 4_000)
                     .build()
             )
+            // giữ quyền phát âm thanh: bật nhạc thì video dừng, bật video thì nhạc dừng, có cuộc gọi cũng dừng
+            .setAudioAttributes(
+                androidx.media3.common.AudioAttributes.Builder()
+                    .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .setUsage(androidx.media3.common.C.USAGE_MEDIA).build(),
+                true
+            )
+            .setHandleAudioBecomingNoisy(true)
             .build().also { p ->
                 p.addListener(object : Player.Listener {
                     override fun onIsPlayingChanged(isPlaying: Boolean) { videoPlaying = isPlaying }
@@ -510,6 +533,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
 
     fun openVideo(item: YtItem) {
         if (videoItem != null && videoItem?.id != item.id) recordVideo()
+        cancelStream()
         controller?.pause()
         videoMinimized = false
         if (videoItem?.id != item.id || videoPlayer == null) {
@@ -552,13 +576,19 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
             c.repeatMode = prefs.getInt("repeat", Player.REPEAT_MODE_OFF)
             c.addListener(object : Player.Listener {
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                    val id = c.currentMediaItem?.mediaId?.removePrefix("yt:") ?: return
-                    val item = ytItems[id] ?: return
+                    val mediaId = c.currentMediaItem?.mediaId ?: return
+                    val id = mediaId.removePrefix("yt:")
+                    val item = if (mediaId.startsWith("yt:")) ytItems[id] else null
+                    if (item == null) {
+                        // file trên máy bị hỏng hoặc đã bị xóa
+                        skipBroken("Không phát được: ${c.currentMediaItem?.mediaMetadata?.title ?: "bài này"}")
+                        return
+                    }
                     val attempt = (ytAttempts[id] ?: 0) + 1
                     ytAttempts[id] = attempt
                     if (attempt > 2) {
-                        status = "Không phát được bài này: ${error.errorCodeName}"
                         loadInfo = null
+                        skipBroken("Không phát được bài này: ${error.errorCodeName}")
                         return
                     }
                     // Lần 1: lấy link mới bằng NewPipe (nhanh). Lần 2: dùng yt-dlp (chậm hơn).
@@ -572,10 +602,22 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
                         cause = cause.cause
                     }
                     ytFirstError = reason
-                    startYoutube(item, useYtdlp = attempt == 2, reason = reason)
+                    startYoutube(item, useYtdlp = attempt == 2, reason = reason, resumeAt = c.currentPosition.coerceAtLeast(0L))
+                }
+
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    // "Lặp danh sách" với hàng đợi YouTube: trình phát chỉ giữ một bài nên tự lặp mãi bài đó
+                    if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT && c.repeatMode == Player.REPEAT_MODE_ALL &&
+                        c.mediaItemCount == 1 && ytQueue.size > 1 && ytQueue.any { "yt:${it.id}" == mediaItem?.mediaId }
+                    ) {
+                        c.pause()
+                        finishTrack()
+                        playNextInYtQueue(wrap = true)
+                    }
                 }
 
                 override fun onEvents(player: Player, events: Player.Events) {
+                    if (player.isPlaying) failStreak = 0
                     if (player.isPlaying && ytPendingId != null && player.currentMediaItem?.mediaId == "yt:$ytPendingId") {
                         val total = android.os.SystemClock.elapsedRealtime() - ytClickAt
                         loadInfo = "$ytSource · lấy link ${sec(ytResolveMs)} · bắt đầu phát sau ${sec(total)}"
@@ -584,6 +626,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
                     sync(events.contains(Player.EVENT_TIMELINE_CHANGED))
                     if (events.contains(Player.EVENT_TIMELINE_CHANGED)) saveQueue()
                     if (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) && player.playbackState == Player.STATE_ENDED &&
+                        player.playWhenReady && // hẹn giờ "hết bài này" vừa dừng nhạc thì không tự phát tiếp
                         autoplay && player.repeatMode == Player.REPEAT_MODE_OFF &&
                         player.currentMediaItem?.mediaId?.startsWith("yt:") == true && !player.hasNextMediaItem()
                     ) {
@@ -608,7 +651,8 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
             tryRestore()
         }, ContextCompat.getMainExecutor(app))
 
-        viewModelScope.launch {
+        // Dispatchers.Main (không phải Main.immediate): đợi khởi tạo xong mọi thuộc tính bên dưới rồi mới chạy
+        viewModelScope.launch(Dispatchers.Main) {
             var ticks = 0
             while (true) {
                 controller?.let {
@@ -617,7 +661,8 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
                 }
                 trackTick()
                 if (++ticks % 10 == 0 && isPlaying) savePosition()
-                if (ticks % 2 == 0) refreshBgUpdate()
+                // chỉ hỏi trình tải của hệ thống khi đang mở app; tải xong rồi thì hỏi thưa hơn
+                if (BgWork.visible && ticks % (if (bgUpdate?.done == true) 60 else 2) == 0) pollBgUpdate()
                 delay(500)
             }
         }
@@ -671,7 +716,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         restored = true
         if (c.mediaItemCount > 0) return // dịch vụ vẫn đang phát, không ghi đè
         val ids = prefs.getString("q_ids", null)?.split(",") ?: return
-        val byId = library.associateBy { it.mediaId }
+        val byId = libraryById
         val songs = ids.mapNotNull { byId[it] }
         if (songs.isEmpty()) return
         val currentId = prefs.getString("q_current", null)
@@ -741,17 +786,18 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     }
 
     fun songsOf(p: Playlist): List<Song> {
-        val byId = library.associateBy { it.mediaId }
+        val byId = libraryById
         return p.songIds.mapNotNull { byId[it] }
     }
 
     // ---- Điều khiển phát ----
     fun playList(list: List<Song>, index: Int, shuffleMode: Boolean? = null, source: String = "Thư viện") {
         val c = controller ?: return
+        if (list.isEmpty()) return
+        cancelStream()
         videoPlayer?.pause()
         ytQueue = emptyList()
         setSource(source)
-        if (list.isEmpty()) return
         shuffleMode?.let { applyShuffle(it) }
         c.setMediaItems(list.map { it.toMediaItem() }, index.coerceIn(0, list.lastIndex), 0L)
         c.prepare()
@@ -768,10 +814,30 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         startYoutube(item, useYtdlp = false, reason = null)
     }
 
-    private fun startYoutube(item: YtItem, useYtdlp: Boolean, reason: String?) {
+    /** Bỏ lần lấy link đang chờ (người dùng đã chọn bài khác) */
+    private fun cancelStream() {
+        streamSeq++
+        streamJob?.cancel()
+        streamJob = null
+        if (loadingStream != null) { loadingStream = null; loadInfo = null }
+        ytPendingId = null
+    }
+
+    /** Bài hiện tại không phát được: báo cho người dùng rồi sang bài kế (tối đa 3 bài lỗi liên tiếp) */
+    private fun skipBroken(msg: String) {
+        val c = controller ?: return
+        status = msg
+        if (!c.playWhenReady || ++failStreak > 3) return
+        if (c.hasNextMediaItem()) { c.seekToNextMediaItem(); c.prepare(); c.play() }
+        else playNextInYtQueue()
+    }
+
+    private fun startYoutube(item: YtItem, useYtdlp: Boolean, reason: String?, resumeAt: Long = 0L) {
         if (controller == null) return
+        cancelStream()
         ytItems[item.id] = item
-        viewModelScope.launch {
+        val my = streamSeq
+        streamJob = viewModelScope.launch {
             loadingStream = item.id
             ytPendingId = item.id
             loadInfo = "Đang lấy link…"
@@ -794,25 +860,40 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
                         ytSource = if (reason == null) "NewPipe ($linkKind)"
                         else "NewPipe lần 2, lần 1 lỗi $reason"
                         NewPipeSource.audio(item).url
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         ytSource = "yt-dlp (NewPipe không lấy được link)"
                         YouTube.streamUrlYtdlp(ctx, item)
                     }
                 }
+                ensureActive() // đã bấm bài khác trong lúc chờ thì thôi
                 ytResolveMs = (if (reason == null) 0L else ytResolveMs) + android.os.SystemClock.elapsedRealtime() - t0
                 loadInfo = "$ytSource · lấy link ${sec(ytResolveMs)} · đang tải đệm…"
                 if (saved == null) MediaCache.remember(ctx, item.id, url)
                 controller?.apply {
-                    setMediaItem(item.toMediaItem(url))
+                    val mi = item.toMediaItem(url)
+                    if (reason != null && currentMediaItem?.mediaId == mi.mediaId) {
+                        // thử lại đúng bài đang nghe dở: giữ vị trí và hàng đợi
+                        val idx = currentMediaItemIndex
+                        replaceMediaItem(idx, mi)
+                        seekTo(idx, resumeAt)
+                    } else setMediaItem(mi)
                     prepare()
                     play()
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
+                if (my != streamSeq) return@launch // lần bấm này đã bị thay bằng bài khác
                 status = "Không nghe thử được: ${e.message?.take(120)}"
                 loadInfo = null
                 ytPendingId = null
-            } finally {
                 loadingStream = null
+                // đang phát cả danh sách YouTube thì bỏ qua bài lỗi, sang bài kế
+                if (ytQueue.any { it.id == item.id } && ++failStreak <= 3) playNextInYtQueue(item.id)
+            } finally {
+                if (my == streamSeq) loadingStream = null
             }
         }
     }
@@ -842,53 +923,58 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     fun next() {
         val c = controller ?: return
         if (c.currentMediaItem?.mediaId?.startsWith("yt:") == true && !c.hasNextMediaItem()) {
-            if (!playNextInYtQueue()) autoplayNext()
+            if (!playNextInYtQueue()) autoplayNext(manual = true)
             return
         }
-        c.seekToNextMediaItem()
+        if (c.hasNextMediaItem()) c.seekToNextMediaItem() else status = "Đã hết danh sách phát"
     }
 
     // ---- Hàng đợi YouTube (Smart Mix YouTube, Tâm trạng) ----
     var ytQueue by mutableStateOf<List<YtItem>>(emptyList())
         private set
-    private var ytQueuePos = -1
 
     /** Phát lần lượt một danh sách bài YouTube */
     fun playYtQueue(items: List<YtItem>, source: String, start: Int = 0) {
         if (items.isEmpty()) return
         ytQueue = items
-        ytQueuePos = start
         playYoutube(items[start], source)
     }
 
-    private fun playNextInYtQueue(): Boolean {
-        val cur = currentYtItem()?.id
-        val i = ytQueue.indexOfFirst { it.id == cur }
+    /** Chuyển trong hàng đợi YouTube; tính từ bài đang lấy link (nếu có) để bấm liên tiếp vẫn đi tới đúng bài */
+    private fun playNextInYtQueue(fromId: String? = loadingStream ?: currentYtItem()?.id, wrap: Boolean = false, step: Int = 1): Boolean {
+        val i = ytQueue.indexOfFirst { it.id == fromId }
         if (i < 0) return false // bài đang phát không thuộc hàng đợi YouTube
-        val next = i + 1
-        if (next in ytQueue.indices) {
-            ytQueuePos = next
-            playYoutube(ytQueue[next], playSource)
-            return true
-        }
-        return false
+        val to = if (wrap) (i + step).mod(ytQueue.size) else i + step
+        playYoutube(ytQueue.getOrNull(to) ?: return false, playSource)
+        return true
     }
 
     // ---- Thêm vào hàng đợi bài trên máy ----
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     fun playNextSong(song: Song) {
         val c = controller ?: return
-        if (c.mediaItemCount == 0 || c.currentMediaItem?.mediaId?.startsWith("yt:") == true) {
-            playList(listOf(song), 0, source = playSource); return
-        }
-        c.addMediaItem(c.currentMediaItemIndex + 1, song.toMediaItem())
+        if (c.mediaItemCount == 0) { playList(listOf(song), 0, source = playSource); return }
+        val p = PlayerService.current
+        if (p != null && p.shuffleModeEnabled) {
+            // đang phát ngẫu nhiên: trình phát xếp bài mới vào chỗ bất kỳ, nên tự đặt nó ngay sau bài hiện tại
+            val at = p.currentMediaItemIndex
+            val tl = p.currentTimeline
+            val order = ArrayList<Int>()
+            var w = tl.getFirstWindowIndex(true)
+            while (w != androidx.media3.common.C.INDEX_UNSET) {
+                order += if (w > at) w + 1 else w
+                w = tl.getNextWindowIndex(w, Player.REPEAT_MODE_OFF, true)
+            }
+            order.add(order.indexOf(at) + 1, at + 1)
+            p.addMediaItem(at + 1, song.toMediaItem())
+            p.setShuffleOrder(androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder(order.toIntArray(), System.nanoTime()))
+        } else c.addMediaItem(c.currentMediaItemIndex + 1, song.toMediaItem())
         status = "Sẽ phát tiếp: ${song.title}"
     }
 
     fun addToQueue(song: Song) {
         val c = controller ?: return
-        if (c.mediaItemCount == 0 || c.currentMediaItem?.mediaId?.startsWith("yt:") == true) {
-            playList(listOf(song), 0, source = playSource); return
-        }
+        if (c.mediaItemCount == 0) { playList(listOf(song), 0, source = playSource); return }
         c.addMediaItem(song.toMediaItem())
         status = "Đã thêm vào hàng đợi: ${song.title}"
     }
@@ -1111,7 +1197,9 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         if (id.startsWith("yt:")) {
             val yt = ytItems[id.removePrefix("yt:")] ?: return
             viewModelScope.launch {
-                try { swapCurrent(yt.toMediaItem(YouTube.streamUrl(ctx, yt))) } catch (_: Exception) {}
+                val url = try { YouTube.streamUrl(ctx, yt) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                // trong lúc chờ link có thể đã sang bài khác, hoặc bật lại beat
+                if (url != null && current?.mediaId == id && beatActiveFor != id) swapCurrent(yt.toMediaItem(url))
             }
         }
     }
@@ -1134,6 +1222,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     /** Thoát karaoke: trở lại bài gốc */
     fun exitKaraoke() {
         if (recording) { stopRecording(); return }
+        pendingKaraoke = null // bài chưa kịp phát thì khi phát cũng không giảm giọng nữa
         setKaraoke(0)
         showKaraoke = false
     }
@@ -1215,7 +1304,8 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
             BgWork.beatStage = "Đang tải âm thanh từ YouTube"
             withContext(Dispatchers.IO) {
                 val pick = NewPipeSource.audio(item, forDownload = true)
-                fetchYtTo(pick.url, tmp) { done, total -> 
+                fetchYtTo(pick.url, tmp) { done, total ->
+                    ensureActive() // cho phép hủy giữa chừng
                     if (total > 0) { BgWork.beatProgress = done.toFloat() / total; BgWork.progress("beat", done.toFloat() / total, "Đang tải âm thanh") }
                 }
             }
@@ -1242,6 +1332,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         val id = "yt:${item.id}"
         if (hasBeat(id)) {
             val beat = beatItemFor(id) ?: return
+            cancelStream()
             videoPlayer?.pause()
             ytQueue = emptyList()
             setSource("Karaoke")
@@ -1312,12 +1403,15 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         private set
     var karaokeSearching by mutableStateOf(false)
         private set
+    private var karaokeSearchJob: Job? = null
     fun searchKaraokeYt() {
         val q = karaokeQuery.trim()
         if (q.isEmpty()) return
-        viewModelScope.launch {
+        karaokeSearchJob?.cancel()
+        karaokeSearchJob = viewModelScope.launch {
             karaokeSearching = true
-            karaokeYt = try { NewPipeSource.search(q) } catch (e: Exception) {
+            karaokeYt = try { NewPipeSource.search(q) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                ensureActive()
                 status = "Không tìm được: ${e.message?.take(80)}"; emptyList()
             }
             karaokeSearching = false
@@ -1329,10 +1423,12 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         private set
     var lyricSearching by mutableStateOf(false)
         private set
+    private var lyricSearchJob: Job? = null
     fun searchLyricsManual(q: String) {
-        viewModelScope.launch {
+        lyricSearchJob?.cancel()
+        lyricSearchJob = viewModelScope.launch {
             lyricSearching = true
-            lyricCandidates = try { Lyrics.searchLrclib(q) } catch (_: Exception) { status = "Không tìm được lời (kiểm tra mạng)"; emptyList() }
+            lyricCandidates = try { Lyrics.searchLrclib(q) } catch (e: CancellationException) { throw e } catch (_: Exception) { ensureActive(); status = "Không tìm được lời (kiểm tra mạng)"; emptyList() }
             lyricSearching = false
         }
     }
@@ -1353,6 +1449,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             lyricsLoading = true
             val r = try { Lyrics.useYoutubeCaptions(ctx, id, yt) } catch (_: Exception) { null }
+            if (current?.mediaId != id) return@launch // đã sang bài khác
             lyricsLoading = false
             if (r == null) status = "Video YouTube này không có phụ đề" else { lyrics = r; lyricsError = null }
         }
@@ -1603,9 +1700,16 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     var carMode by mutableStateOf(false)
     fun previous() {
         val c = controller ?: return
-        if (c.currentPosition > 3000) c.seekTo(0) else c.seekToPreviousMediaItem()
+        when {
+            c.currentPosition > 3000 -> seekTo(0)
+            c.hasPreviousMediaItem() -> c.seekToPreviousMediaItem()
+            !playNextInYtQueue(step = -1) -> seekTo(0)
+        }
     }
-    fun seekTo(ms: Long) { controller?.seekTo(ms) }
+    fun seekTo(ms: Long) {
+        controller?.seekTo(ms)
+        positionMs = ms // hiện vị trí mới ngay, không đợi nhịp cập nhật sau
+    }
     /** vị trí phát hiện tại, đọc trực tiếp (cho lời bài hát đồng bộ) */
     fun livePosition(): Long = controller?.currentPosition ?: positionMs
     fun skipTo(index: Int) {
@@ -1635,24 +1739,25 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         suggestJob?.cancel()
         showSuggestions = false
         if (!q.startsWith("http")) pushHistory(q)
-        if (!YouTube.ready.value) {
-            status = YouTube.initError.value ?: "Công cụ tải đang khởi tạo, thử lại sau vài giây"
-            return
-        }
-        viewModelScope.launch {
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
             searching = true
             searchError = null
             try {
                 results = YouTube.search(ctx, q)
                 startPrefetch(results)
                 if (results.isEmpty()) searchError = "Không có kết quả"
+                searching = false
+            } catch (e: CancellationException) {
+                throw e // có lần tìm mới hơn
             } catch (e: Exception) {
+                ensureActive()
                 searchError = "Lỗi tìm kiếm: ${e.message?.take(160)}. Thử bấm \"Cập nhật yt-dlp\" trong Cài đặt."
-            } finally {
                 searching = false
             }
         }
     }
+    private var searchJob: Job? = null
 
     // ---- Xóa bài đã tải khỏi máy ----
     /** Android 10+ cần người dùng xác nhận trong hộp thoại hệ thống; MainActivity mở hộp thoại này. */
@@ -1789,8 +1894,21 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     var askInstall by mutableStateOf(false)
     private var announcedDone: String? = null
 
-    fun refreshBgUpdate() {
-        val st = try { Updater.state(ctx) } catch (_: Exception) { null }
+    fun refreshBgUpdate() = applyBgUpdate(try { Updater.state(ctx) } catch (_: Exception) { null })
+
+    private var pollingUpdate = false
+    /** Như trên nhưng hỏi hệ thống ở luồng nền để giao diện không khựng */
+    private fun pollBgUpdate() {
+        if (pollingUpdate) return
+        pollingUpdate = true
+        viewModelScope.launch {
+            val st = try { withContext(Dispatchers.IO) { Updater.state(ctx) } } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            pollingUpdate = false
+            applyBgUpdate(st)
+        }
+    }
+
+    private fun applyBgUpdate(st: Updater.BgState?) {
         bgUpdate = st
         if (st?.done == true && announcedDone != st.version) {
             announcedDone = st.version
@@ -1823,6 +1941,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         if (BgWork.vm === this) BgWork.vm = null
+        finishTrack() // ghi nốt bài đang nghe vào lịch sử
         recorder?.let { it.stop(); it.discard() }
         stopPreview()
         videoPlayer?.release()

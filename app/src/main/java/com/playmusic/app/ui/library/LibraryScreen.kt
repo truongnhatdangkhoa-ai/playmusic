@@ -184,8 +184,11 @@ fun LibraryScreen(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
             1 -> PlaylistTab(vm, query)
             4 -> HistoryTab(vm, query)
             else -> {
-                val base = when (vm.libTab) { 2 -> vm.library.filter { it.downloaded }; 3 -> vm.favoriteSongs; else -> vm.library }
-                SongsTab(vm, vm.sorted(filterSongs(base, query)), LibTabs[vm.libTab], vm.libTab)
+                val songs = remember(vm.library, vm.favorites, vm.songSort, vm.libTab, query) {
+                    val base = when (vm.libTab) { 2 -> vm.library.filter { it.downloaded }; 3 -> vm.favoriteSongs; else -> vm.library }
+                    vm.sorted(filterSongs(base, query))
+                }
+                SongsTab(vm, songs, LibTabs[vm.libTab], vm.libTab)
             }
         }
     }
@@ -194,7 +197,7 @@ fun LibraryScreen(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
 fun filterSongs(list: List<Song>, q: String): List<Song> {
     if (q.isBlank()) return list
     val p = Taste.plain(q.trim())
-    return list.filter { s -> Taste.plain(s.title).contains(p) || Taste.plain(s.artist).contains(p) || Taste.plain(s.album).contains(p) }
+    return list.filter { it.searchText.contains(p) }
 }
 
 @Composable
@@ -305,7 +308,10 @@ fun dayLabel(t: Long): String {
 private fun HistoryTab(vm: PlayerVM, query: String) {
     var menu by remember { mutableStateOf<Song?>(null) }
     var confirm by remember { mutableStateOf(false) }
-    val entries = vm.historyEntries().filter { (s, _) -> query.isBlank() || filterSongs(listOf(s), query).isNotEmpty() }
+    val entries = remember(vm.library, vm.statsVersion, query) {
+        vm.historyEntries().filter { (s, _) -> query.isBlank() || filterSongs(listOf(s), query).isNotEmpty() }
+    }
+    val days = remember(entries) { entries.map { dayLabel(it.second) } }
     val fmt = remember { SimpleDateFormat("HH:mm", Locale("vi")) }
     LazyColumn(Modifier.fillMaxSize()) {
         item {
@@ -317,7 +323,7 @@ private fun HistoryTab(vm: PlayerVM, query: String) {
         if (entries.isEmpty()) item { EmptyState(Icons.Rounded.History, "Chưa có lịch sử", "Bài nghe từ 30 giây trở lên sẽ được ghi lại ở đây.") }
         var lastDay = ""
         entries.forEachIndexed { i, (s, t) ->
-            val day = dayLabel(t)
+            val day = days[i]
             if (day != lastDay) {
                 lastDay = day
                 item(key = "d_$i") {
@@ -472,12 +478,10 @@ private fun SongPicker(vm: PlayerVM, playlist: Playlist, onDone: () -> Unit) {
     var filter by rememberSaveable { mutableStateOf("") }
     var onlyDownloaded by rememberSaveable { mutableStateOf(false) }
     val selected = remember { androidx.compose.runtime.mutableStateListOf<String>() }
-    val existing = playlist.songIds.toSet()
-    val candidates = vm.library.filter { it.mediaId !in existing }
-        .filter { !onlyDownloaded || it.downloaded }
-        .filter {
-            filter.isBlank() || it.title.contains(filter, true) || it.artist.contains(filter, true)
-        }
+    val candidates = remember(vm.library, playlist.songIds, onlyDownloaded, filter) {
+        val existing = playlist.songIds.toSet()
+        filterSongs(vm.library.filter { it.mediaId !in existing && (!onlyDownloaded || it.downloaded) }, filter)
+    }
     val allSelected = candidates.isNotEmpty() && candidates.all { it.mediaId in selected }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(start = 4.dp, top = 8.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -49,9 +49,11 @@ object MusicSaver {
             val uri = resolver.insert(
                 MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values
             ) ?: error("Không tạo được file trong Music/PlayMusic")
-            resolver.openOutputStream(uri)!!.use { out ->
-                file.inputStream().use { it.copyTo(out) }
-            }
+            try {
+                resolver.openOutputStream(uri)!!.use { out ->
+                    file.inputStream().use { it.copyTo(out) }
+                }
+            } catch (e: Exception) { resolver.delete(uri, null, null); throw e } // hết bộ nhớ: không để lại file dở
             values.clear()
             values.put(MediaStore.Audio.Media.IS_PENDING, 0)
             resolver.update(uri, values, null, null)

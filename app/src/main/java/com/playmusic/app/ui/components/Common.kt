@@ -149,6 +149,7 @@ fun SheetAction(icon: ImageVector, label: String, danger: Boolean = false, onCli
 fun PmSearchField(value: String, onValue: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier,
                   trailing: (@Composable () -> Unit)? = null,
                   onSearch: (() -> Unit)? = null) {
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
     OutlinedTextField(
         value = value, onValueChange = onValue, singleLine = true,
         placeholder = { Text(placeholder) },
@@ -161,7 +162,19 @@ fun PmSearchField(value: String, onValue: (String) -> Unit, placeholder: String,
             unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
         ),
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onSearch?.invoke() }),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { focus.clearFocus(); onSearch?.invoke() }),
         modifier = modifier
+    )
+}
+
+/** Hỏi lại trước khi xóa thứ không lấy lại được */
+@Composable
+fun ConfirmDialog(title: String, text: String, confirm: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(text) },
+        confirmButton = { TextButton(onClick = { onDismiss(); onConfirm() }) { Text(confirm, color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Hủy") } }
     )
 }

@@ -40,6 +40,7 @@ fun YouTubeScreen(vm: PlayerVM) {
     val ready by YouTube.ready.collectAsState()
     val initError by YouTube.initError.collectAsState()
     val clip = LocalClipboardManager.current
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
     Column(Modifier.fillMaxSize()) {
         PmTopBar("YouTube")
         PmSearchField(
@@ -64,7 +65,7 @@ fun YouTubeScreen(vm: PlayerVM) {
             vm.showSuggestions && vm.suggestions.isNotEmpty() -> LazyColumn(Modifier.fillMaxSize()) {
                 itemsIndexed(vm.suggestions) { _, sug ->
                     Row(
-                        Modifier.fillMaxWidth().clickable { vm.pickSuggestion(sug) }.padding(start = 24.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                        Modifier.fillMaxWidth().clickable { focus.clearFocus(); vm.pickSuggestion(sug) }.padding(start = 24.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
