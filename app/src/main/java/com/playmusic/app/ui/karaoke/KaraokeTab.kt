@@ -173,7 +173,7 @@ fun KaraokeTab(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
                                 maxLines = 1, overflow = TextOverflow.Ellipsis, color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                         }
                         }
-                        IconButton(onClick = { vm.playBeat(b) }) { Icon(Icons.Rounded.Mic, "Hát", tint = cs.primary) }
+                        IconButton(onClick = { vm.playBeat(b) }, modifier = Modifier.tvRemember()) { Icon(Icons.Rounded.Mic, "Hát", tint = cs.primary) }
                         Box {
                             var more by remember { mutableStateOf(false) }
                             IconButton(onClick = { more = true }) { Icon(Icons.Rounded.MoreVert, "Tùy chọn beat") }

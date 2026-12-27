@@ -170,13 +170,16 @@ fun TvFocusArea(active: Boolean, modifier: Modifier = Modifier, content: @Compos
     val inside by rememberUpdatedState(active)
     LaunchedEffect(active, has) {
         if (!active) { if (saved[0] == null) saved[0] = TvMode.last; return@LaunchedEffect }
-        if (has) { saved[0] = null; return@LaunchedEffect }
+        // vừa trở lại sau khi đóng màn hình phủ: về đúng ô cũ, kể cả khi hệ thống đã tự chọn ô đầu tiên
+        saved[0]?.let { back ->
+            delay(80)
+            saved[0] = null
+            try { back.requestFocus() } catch (_: Exception) {}
+        }
+        if (has) return@LaunchedEffect
         repeat(12) {
             delay(if (it == 0) 60L else 250L)
-            val back = saved[0]
-            saved[0] = null
             // ô cũ có thể không còn: khi đó chọn ô đầu tiên của vùng
-            if (back != null) try { back.requestFocus() } catch (_: Exception) {}
             if (!has) try { area.requestFocus() } catch (_: Exception) {}
         }
     }

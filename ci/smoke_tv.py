@@ -125,10 +125,14 @@ def t_kara():
     open("lrc.json", "w").write(json.dumps({"syncedLyrics": "\n".join(lrc)}, ensure_ascii=False))
     open("m.json", "w").write(json.dumps({"id": f"local:{sid}", "title": "Bai Thu Mot", "artist": "CI", "yt": ""}))
     seed({"ci/media/song1.m4a": f"karaoke@local_{sid}.m4a", "m.json": f"karaoke@local_{sid}.json", "lrc.json": f"lyrics@m_local_{sid}.json"}); start()
-    tab("Karaoke"); key("right"); find("YouTube"); go("right", "Beat (1)", 5); key("ok"); go("down", "Xóa beat", 6); shot("beats")
+    tab("Karaoke"); key("right"); find("YouTube"); go("right", "Beat (1)", 5); key("ok"); go("down", " beat", 6); shot("beats")
     go("left", "Hát", 4); key("ok"); time.sleep(3); shot("karaoke"); s = screen(); assert "Beat AI" in s, s[:500]
-    f = focus(); assert f and "Phát/Tạm dừng" in f, f"ô được chọn lúc mở: {f}"
-    key("down"); go("left", "Hạ tông", 6); go("right", "Tăng tông", 4); key("ok", 2); s = screen(); assert "+2" in s, "tông không đổi"; shot("karaoke_tone")
+    for _ in range(8):   # máy ảo vẽ chậm
+        f = focus()
+        if f: break
+        time.sleep(1)
+    assert f and "Phát/Tạm dừng" in f, f"ô được chọn lúc mở: {f}"
+    go("down", "tông", 4); go("left", "Hạ tông", 6); go("right", "Tăng tông", 4); key("ok", 2); s = screen(); assert "+2" in s, "tông không đổi"; shot("karaoke_tone")
     time.sleep(10); assert "Tăng tông" not in screen(), "bảng điều khiển không tự ẩn"; shot("karaoke_full")
     a = media(); key("right"); time.sleep(1); b = media(); assert b[1] - a[1] > 6000 or b[1] > 10000, f"phải không tua: {a} -> {b}"
     key("ok"); time.sleep(1); assert "Tăng tông" in screen(), "OK không hiện bảng"; assert media()[0], "mở bảng làm dừng nhạc"
