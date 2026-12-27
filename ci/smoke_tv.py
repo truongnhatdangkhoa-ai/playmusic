@@ -127,18 +127,27 @@ def t_kara():
     open("m.json", "w").write(json.dumps({"id": f"local:{sid}", "title": "Bai Thu Mot", "artist": "CI", "yt": ""}))
     seed({"ci/media/song1.m4a": f"karaoke@local_{sid}.m4a", "m.json": f"karaoke@local_{sid}.json", "lrc.json": f"lyrics@m_local_{sid}.json"}); start()
     tab("Karaoke"); key("right"); find("YouTube"); go("right", "Beat (1)", 5); key("ok"); go("down", " beat", 6); shot("beats")
-    go("left", "Hát", 4); key("ok"); time.sleep(3); shot("karaoke"); s = screen(); assert "Beat AI" in s, s[:500]
-    for _ in range(8):   # máy ảo chậm: bảng có thể đã tự ẩn (sau 8 giây) trước khi đọc kịp, khi đó bấm OK mở lại
-        f = focus()
-        if f and "Phát/Tạm dừng" in f: break
-        if "Tăng tông" not in screen(): key("ok")
-        time.sleep(1)
-    assert f and "Phát/Tạm dừng" in f, f"ô được chọn lúc mở: {f}"
+    go("left", "Hát", 4); key("ok"); time.sleep(3); shot("karaoke")
+    # Đang phát thì bảng tự ẩn sau 8 giây, máy ảo chậm đọc không kịp. Bấm OK ở nút Phát để dừng nhạc: bảng đứng yên.
+    # Bảng lỡ ẩn trước thì chính cú OK đó mở lại bảng, nên lặp tới khi nhạc dừng.
+    for _ in range(6):
+        key("ok"); time.sleep(1)
+        if not media()[0]: break
+    assert not media()[0], "OK không bấm trúng nút Phát/Tạm dừng"; s = screen(); assert "Beat AI" in s, s[:500]
+    f = focus(); assert f and "Phát/Tạm dừng" in f, f"ô được chọn lúc mở: {f}"
     go("down", "tông", 4); go("left", "Hạ tông", 6); go("right", "Tăng tông", 4); key("ok", 2); s = screen(); assert "+2" in s, "tông không đổi"; shot("karaoke_tone")
+    key("up")
+    try: go("left", "Phát/Tạm dừng", 4)
+    except AssertionError: go("right", "Phát/Tạm dừng", 5)
+    key("ok"); time.sleep(1); assert media()[0], "bấm Phát mà nhạc không chạy lại"
     time.sleep(10); assert "Tăng tông" not in screen(), "bảng điều khiển không tự ẩn"; shot("karaoke_full")
     a = media(); key("right"); time.sleep(1); b = media(); assert b[1] - a[1] > 6000 or b[1] > 10000, f"phải không tua: {a} -> {b}"
-    key("ok"); time.sleep(1); assert "Tăng tông" in screen(), "OK không hiện bảng"; assert media()[0], "mở bảng làm dừng nhạc"
-    key("back"); time.sleep(1); assert "Tăng tông" not in screen(), "Back không ẩn bảng"; key("back"); time.sleep(1.5)
+    for _ in range(3):   # đọc màn hình có khi lâu hơn 8 giây
+        key("ok"); seen = "Tăng tông" in screen(); assert media()[0], "mở bảng làm dừng nhạc"
+        if seen: break
+        time.sleep(9)
+    assert seen, "OK không hiện bảng"
+    time.sleep(9); key("ok"); key("back"); time.sleep(1); assert "Tăng tông" not in screen(), "Back không ẩn bảng"; key("back"); time.sleep(1.5)
     f = focus(); assert f and "Hát" in f, f"thoát karaoke quay về sai chỗ: {f}"; return "bảng tự ẩn, đổi tông, tua, thoát được"
 step("Karaoke bằng remote", t_kara)
 def t_search():
