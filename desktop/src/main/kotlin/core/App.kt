@@ -116,7 +116,12 @@ class App(home: File, cache: File, val musicDir: File) {
     private fun friendly(e: Throwable): String = when (e) {
         is java.net.UnknownHostException, is java.net.ConnectException -> "không có mạng"
         is java.net.SocketTimeoutException -> "mạng chậm, hãy thử lại"
-        else -> e.message?.take(160) ?: e.javaClass.simpleName
+        else -> plain(e.message ?: e.javaClass.simpleName)
+    }
+    private fun plain(m: String) = when {
+        "not a bot" in m || "LOGIN_REQUIRED" in m -> "YouTube đang tạm chặn mạng này. Hãy thử lại sau hoặc đổi mạng"
+        "UnknownHost" in m || "No such host" in m -> "không có mạng"
+        else -> m.take(160)
     }
 
     /** Trang chủ: thịnh hành và gợi ý theo gu, cùng cách làm với bản điện thoại */
@@ -275,7 +280,7 @@ class App(home: File, cache: File, val musicDir: File) {
         }
     }
     private fun failed(m: String) {
-        val why = if (current?.ytId != null) proxy.lastError ?: m else m
+        val why = if (current?.ytId != null) plain(proxy.lastError ?: m) else m
         say("Không phát được: ${current?.title ?: ""}. $why")
         // bỏ qua bài hỏng, nhưng không chạy mãi khi mất mạng
         if (++failures <= 3 && nextIndex() != null && nextIndex() != index) scope.launch { delay(1500); nextIndex()?.let { start(it) } }

@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -26,6 +27,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.playmusic.app.ui.theme.PlayMusicTheme
@@ -53,15 +55,19 @@ fun main() {
     val app = App(home, cache, music)
 
     application(exitProcessOnExit = false) {
-        val state = rememberWindowState(size = remember { java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds.let { DpSize(minOf(1240, it.width).dp, minOf(800, it.height).dp) } }, position = androidx.compose.ui.window.WindowPosition(Alignment.Center))
+        val size = remember { java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds.let { DpSize(minOf(1240, it.width).dp, minOf(800, it.height).dp) } }
+        val normal = rememberWindowState(size = size, position = WindowPosition(Alignment.Center))
         val exit = { app.close(); exitApplication() }
-        LaunchedEffect(app.fullscreen) {
-            if (app.fullscreen) state.placement = WindowPlacement.Fullscreen else if (state.placement == WindowPlacement.Fullscreen) state.placement = WindowPlacement.Floating
-        }
-        Window(exit, state, title = app.current?.let { "${it.title} · PlayMusic" } ?: "PlayMusic", icon = painterResource("logo.png"), onKeyEvent = { shortcut(app, it) }) {
-            LaunchedEffect(Unit) { window.minimumSize = java.awt.Dimension(960, 620) }
-            if (test != null) LaunchedEffect(Unit) { SelfTest(test).run(app, window, state); exit() }
-            Root(app, exit)
+        LaunchedEffect(Unit) { app.rescan(); delay(4000); app.checkUpdate(false) }
+        var shown by remember { mutableStateOf<ComposeWindow?>(null) }
+        if (test != null) LaunchedEffect(Unit) { while (shown == null) delay(50); SelfTest(test).run(app) { shown!! }; exit() }
+        // Windows giữ thanh tiêu đề nếu chỉ phóng to cửa sổ thường, nên toàn màn hình là một cửa sổ không viền riêng
+        key(app.fullscreen) {
+            val state = if (app.fullscreen) rememberWindowState(placement = WindowPlacement.Fullscreen) else normal
+            Window(exit, state, title = app.current?.let { "${it.title} · PlayMusic" } ?: "PlayMusic", icon = painterResource("logo.png"), undecorated = app.fullscreen, onKeyEvent = { shortcut(app, it) }) {
+                LaunchedEffect(Unit) { if (!app.fullscreen) window.minimumSize = java.awt.Dimension(minOf(960, size.width.value.toInt()), minOf(620, size.height.value.toInt())); shown = window; window.toFront() }
+                Root(app, exit)
+            }
         }
     }
     kotlin.system.exitProcess(if (test != null && File(test, "FAILED").exists()) 1 else 0)
@@ -92,7 +98,6 @@ private fun shortcut(app: App, e: KeyEvent): Boolean {
 @Composable
 fun Root(app: App, exit: () -> Unit) {
     val dark = when (app.darkPref) { 1 -> false; 2 -> true; else -> { val h = java.time.LocalTime.now().hour; h < 6 || h >= 18 } }
-    LaunchedEffect(Unit) { app.rescan(); delay(4000); app.checkUpdate(false) }
     PlayMusicTheme(dark) {
         val cs = MaterialTheme.colorScheme
         val fm = LocalFocusManager.current

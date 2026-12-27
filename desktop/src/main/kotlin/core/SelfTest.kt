@@ -34,12 +34,12 @@ class SelfTest(private val dir: File) {
         while (!ok()) { if (System.currentTimeMillis() > end) error("hết thời gian chờ: $what; ${info()}"); delay(50) }
     }
 
-    suspend fun run(app: App, w: ComposeWindow, @Suppress("UNUSED_PARAMETER") st: androidx.compose.ui.window.WindowState) {
+    suspend fun run(app: App, window: () -> ComposeWindow) {
         suspend fun shot(name: String) {
             delay(700)
             val f = File(dir, "%02d_%s.png".format(++shots, name))
             withContext(Dispatchers.IO) {
-                try { w.toFront(); javax.imageio.ImageIO.write(java.awt.Robot(w.graphicsConfiguration.device).createScreenCapture(w.bounds), "png", f) } catch (e: Exception) { log("  (không chụp được $name: $e)") }
+                try { val w = window(); w.toFront(); javax.imageio.ImageIO.write(java.awt.Robot(w.graphicsConfiguration.device).createScreenCapture(w.bounds), "png", f) } catch (e: Exception) { log("  (không chụp được $name: $e)") }
             }
         }
         suspend fun step(name: String, must: Boolean = true, f: suspend () -> String) {
@@ -82,7 +82,7 @@ class SelfTest(private val dir: File) {
             val f = app.beats.beatFile(song)!!; val d = Ffmpeg.probe(f.path)!!.durationMs; check(kotlin.math.abs(d - 24_000) < 1500) { "beat dài $d ms" }
             delay(500); check(app.karaMode == KaraMode.BEAT) { "không tự chuyển sang beat" }; app.setTone(-2); shot("karaoke_beat"); "${(System.currentTimeMillis() - t0) / 1000} giây cho bài 24 giây"
         }
-        step("Toàn màn hình") { app.fullscreen = true; delay(1500); check(w.placement == androidx.compose.ui.window.WindowPlacement.Fullscreen); shot("karaoke_full"); app.fullscreen = false; delay(1200); app.closeOverlay(); "được" }
+        step("Toàn màn hình") { app.fullscreen = true; delay(2000); val w = window(); val b = w.graphicsConfiguration.bounds; check(w.isUndecorated && w.bounds == b) { "cửa sổ ${w.bounds}, màn hình $b" }; shot("karaoke_full"); app.fullscreen = false; delay(2000); check(!window().isUndecorated && app.playing) { "không trở lại như cũ" }; app.closeOverlay(); "được" }
         step("Ghép bản thu") {
             val voice = ShortArray(44100 * 8) { (Math.sin(it * 0.06) * 6000).toInt().toShort() }
             val f = app.newTakeFile(song)
@@ -116,7 +116,7 @@ class SelfTest(private val dir: File) {
         step("Phong cách và cài đặt") { app.tab = Tab.SETTINGS; app.updateStyle("ocean"); shot("settings"); app.updateDark(1); shot("settings_light"); app.updateDark(2); app.updateStyle("tim"); "đổi được" }
         step("Tìm YouTube", must = false) { app.tab = Tab.YOUTUBE; app.search("Người Dưng Jack"); until("kết quả", 30) { app.results.isNotEmpty() || app.searchError != null }; check(app.results.isNotEmpty()) { app.searchError ?: "" }; shot("youtube"); "${app.results.size} bài, bài đầu: ${app.results[0].title}" }
         step("Nghe YouTube", must = false) { app.play(app.results.map(Track::of), 0); until("nhạc YouTube", 45) { app.pos > 1500 }; app.current!!.title }
-        step("Xem YouTube", must = false) { app.openVideo(app.current!!); until("hình YouTube", 45) { (app.videoFrames?.shown ?: 0) > 20 }; shot("youtube_video"); app.closeOverlay(); "có hình" }
+        step("Xem YouTube", must = false) { val old = app.videoFrames; app.openVideo(app.current!!); until("hình YouTube", 45) { app.videoFrames !== old && (app.videoFrames?.shown ?: 0) > 20 }; shot("youtube_video"); app.closeOverlay(); "có hình" }
         step("Tải YouTube", must = false) { val y: YtItem = app.results[1]; app.download(Track.of(y)); until("tải xong", 90) { y.id !in app.downloads }; check(app.isDownloaded(Track.of(y))) { app.status ?: "" }; y.title }
         step("Kiểm tra bản mới", must = false) { val i = withContext(Dispatchers.IO) { Update.check() }; check(Update.newer("1.0.80", "1.0.9") && !Update.newer("1.0.9", "1.0.9")); "đang dùng ${Update.version}, bản mới: ${i?.version}" }
         if (!File(dir, "FAILED").exists()) log("ĐẠT")
