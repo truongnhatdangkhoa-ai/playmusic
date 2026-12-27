@@ -58,6 +58,7 @@ def seed(files):
     """chép dữ liệu thử vào bộ nhớ riêng của app qua gói bài thử"""
     shell("rm -rf /data/local/tmp/pm; mkdir -p /data/local/tmp/pm")
     for a, b in files.items(): print(sh("push", a, "/data/local/tmp/pm/" + b))
+    shell("chmod -R 755 /data/local/tmp/pm")
     o = shell(f"am instrument -w -e class {PKG}.TvTest#prepare {PKG}.test/androidx.test.runner.AndroidJUnitRunner"); assert "OK (1 test)" in o, o[-1500:]
     shell(f"am force-stop {PKG}")
 def crash():
@@ -107,7 +108,7 @@ def t_now():
     for _ in range(12):
         f = focus()
         if f and "Bai Thu" in f and "Phát/Tạm dừng" not in f and "•" not in f: break
-        key("down")
+        key("left" if f and ("Bài kế" in f or "Phát/Tạm dừng" in f) else "down")
     key("ok"); time.sleep(1.5); shot("now_playing"); assert "ĐANG PHÁT TỪ" in screen(), f"chưa mở Đang phát, ô: {f}"
     f = focus(); assert f, "Đang phát không có ô được chọn"
     for _ in range(10):

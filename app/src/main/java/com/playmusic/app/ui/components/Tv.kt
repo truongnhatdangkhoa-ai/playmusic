@@ -195,7 +195,11 @@ fun TvRail(items: List<Triple<String, ImageVector, Int>>, selected: Int, onSelec
     Column(
         Modifier.width(92.dp).fillMaxHeight()
             // bấm sang trái luôn về đúng mục đang mở
-            .focusProperties { enter = { _: FocusDirection -> reqs[items.indexOfFirst { it.third == selected }.coerceAtLeast(0)] } }
+            // bấm lên/xuống ở mục đầu và cuối thì đứng yên, không nhảy sang nội dung
+            .focusProperties {
+                enter = { _: FocusDirection -> reqs[items.indexOfFirst { it.third == selected }.coerceAtLeast(0)] }
+                exit = { d: FocusDirection -> if (d == FocusDirection.Up || d == FocusDirection.Down) FocusRequester.Cancel else FocusRequester.Default }
+            }
             .focusGroup(),
         verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally

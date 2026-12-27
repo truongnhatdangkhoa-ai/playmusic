@@ -14,8 +14,6 @@ import com.playmusic.app.ui.settings.*
 import com.playmusic.app.ui.theme.*
 import com.playmusic.app.ui.youtube.*
 import android.net.Uri
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 
 data class Song(
     val mediaId: String,
@@ -45,35 +43,6 @@ data class YtItem(
     val thumbnail: String,
     val url: String,
 )
-
-fun Song.toMediaItem(): MediaItem =
-    MediaItem.Builder()
-        .setMediaId(mediaId)
-        .setUri(uri)
-        .setMediaMetadata(
-            MediaMetadata.Builder()
-                .setTitle(title)
-                .setArtist(artist)
-                .setAlbumTitle(album)
-                .setIsPlayable(true)
-                .build()
-        )
-        .build()
-
-fun YtItem.toMediaItem(streamUrl: String): MediaItem =
-    MediaItem.Builder()
-        .setMediaId("yt:$id")
-        .setUri(streamUrl)
-        .setCustomCacheKey(MediaCache.keyFor(id, streamUrl))
-        .setMediaMetadata(
-            MediaMetadata.Builder()
-                .setTitle(title)
-                .setArtist(channel)
-                .setArtworkUri(Uri.parse(thumbnail))
-                .setIsPlayable(true)
-                .build()
-        )
-        .build()
 
 fun formatTime(ms: Long): String {
     val s = (ms.coerceAtLeast(0)) / 1000

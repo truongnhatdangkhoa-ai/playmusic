@@ -44,10 +44,6 @@ private val KaraSungFill = Color(0xFFFFD400)
 private val KaraSungStroke = Color(0xFF7A0F3A)
 private val KaraShadow = Shadow(Color.Black.copy(alpha = 0.6f), Offset(2f, 3f), 2f)
 
-/** Phông của mẫu B, đủ dấu tiếng Việt (giấy phép OFL) */
-private val KaraFont = androidx.compose.ui.text.font.FontFamily(
-    androidx.compose.ui.text.font.Font(com.playmusic.app.R.font.be_vietnam_pro_black, FontWeight.Black))
-
 /** Dòng lời để hiển thị (bỏ dòng trống) kèm thời điểm kết thúc */
 private data class StageLine(val line: LrcLine, val end: Long)
 

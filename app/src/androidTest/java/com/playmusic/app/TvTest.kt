@@ -27,14 +27,13 @@ class TvTest {
 
     /** Chép dữ liệu thử vào bộ nhớ riêng của app (máy ảo TV mới không cho quyền root) */
     @Test fun prepare() {
-        fun shell(c: String) = android.os.ParcelFileDescriptor.AutoCloseInputStream(inst.uiAutomation.executeShellCommand(c)).use { it.readBytes() }
-        val names = String(shell("ls /data/local/tmp/pm")).split(Regex("\\s+")).filter { it.isNotBlank() }
-        assertTrue("không có dữ liệu thử", names.isNotEmpty())
+        val files = java.io.File("/data/local/tmp/pm").listFiles().orEmpty()
+        assertTrue("không có dữ liệu thử", files.isNotEmpty())
         // tên dạng karaoke@local_1.m4a: thư mục và tên file
-        for (n in names) {
-            val (dir, file) = n.split("@")
+        for (f in files) {
+            val (dir, file) = f.name.split("@")
             val d = if (dir == "cache") inst.targetContext.cacheDir else java.io.File(inst.targetContext.filesDir, dir)
-            d.mkdirs(); java.io.File(d, file).writeBytes(shell("cat /data/local/tmp/pm/$n"))
+            d.mkdirs(); java.io.File(d, file).writeBytes(f.readBytes())
         }
     }
 
