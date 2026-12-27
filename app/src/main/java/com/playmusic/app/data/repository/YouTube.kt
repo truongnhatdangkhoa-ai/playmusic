@@ -55,8 +55,12 @@ object YouTube {
 
     suspend fun search(ctx: Context, input: String): List<YtItem> =
         try {
-            NewPipeSource.search(input).ifEmpty { searchYtdlp(ctx, input) }
+            NewPipeSource.search(input).ifEmpty { if (ready.value) searchYtdlp(ctx, input) else emptyList() }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
+            // yt-dlp chỉ là đường dự phòng: chưa khởi tạo xong thì báo lỗi gốc
+            if (!ready.value) throw e
             searchYtdlp(ctx, input)
         }
 
@@ -70,7 +74,7 @@ object YouTube {
         val json = JSONObject(out)
         val entries = json.optJSONArray("entries")
         if (entries != null) {
-            (0 until entries.length()).mapNotNull { parse(entries.getJSONObject(it)) }
+            (0 until entries.length()).mapNotNull { parse(entries.getJSONObject(it)) }.distinctBy { it.id }
         } else listOfNotNull(parse(json))
     }
 
@@ -113,6 +117,8 @@ object YouTube {
     suspend fun streamUrl(ctx: Context, item: YtItem): String =
         try {
             NewPipeSource.audio(item).url
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             streamUrlYtdlp(ctx, item)
         }
@@ -253,6 +259,8 @@ object YouTube {
     private suspend fun <T> retryAfterUpdate(ctx: Context, block: suspend () -> T): T =
         try {
             block()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             if (autoUpdated) throw e
             autoUpdated = true

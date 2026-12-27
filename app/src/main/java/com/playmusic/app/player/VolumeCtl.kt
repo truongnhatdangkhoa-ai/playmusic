@@ -46,14 +46,26 @@ object VolumeCtl {
             val p = player ?: return
             fade = compute(p)
             apply()
-            if (p.isPlaying && fadeSec > 0 && !paused) handler.postDelayed(this, TICK)
+            if (p.isPlaying && fadeSec > 0 && !paused) handler.postDelayed(this, nextDelay(p))
         }
+    }
+
+    /** Giữa bài âm lượng không đổi: ngủ tới gần đoạn nhỏ dần thay vì tính lại 16 lần mỗi giây (đỡ tốn pin) */
+    private fun nextDelay(p: ExoPlayer): Long {
+        val dur = p.duration
+        if (dur == C.TIME_UNSET) return TICK
+        if (dur < 30_000) return 1000
+        val speed = p.playbackParameters.speed.coerceAtLeast(0.1f)
+        val out = fadeSec * 1000f * speed
+        val pos = p.currentPosition
+        if (pos < out * 0.6f) return TICK
+        return ((dur - out - pos) / speed).toLong().coerceIn(TICK, 1000)
     }
 
     private fun compute(p: ExoPlayer): Float {
         val dur = p.duration
         if (fadeSec <= 0 || paused || dur == C.TIME_UNSET || dur < 30_000) return 1f
-        val out = fadeSec * 1000f / p.playbackParameters.speed.coerceAtLeast(0.1f)
+        val out = fadeSec * 1000f * p.playbackParameters.speed.coerceAtLeast(0.1f)
         val inMs = out * 0.6f
         val pos = p.currentPosition.toFloat()
         // cong nhẹ để tai nghe thấy đều

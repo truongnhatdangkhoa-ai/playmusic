@@ -46,8 +46,9 @@ fun KaraokeTab(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var menu by remember { mutableStateOf<Song?>(null) }
     var confirmDel by remember { mutableStateOf<KaraokeEngine.BeatInfo?>(null) }
-    val songs = vm.sorted(filterSongs(vm.library, query))
-    val beatKeys = vm.beatList.map { it.file.nameWithoutExtension }.toSet()
+    var confirmAll by remember { mutableStateOf(false) }
+    val songs = remember(vm.library, vm.songSort, query) { vm.sorted(filterSongs(vm.library, query)) }
+    val beatKeys = remember(vm.beatList) { vm.beatList.map { it.file.nameWithoutExtension }.toSet() }
 
     LazyColumn(Modifier.fillMaxSize()) {
         item { PmTopBar("Karaoke", "Hát cùng beat, lời chạy theo nhạc") }
@@ -154,7 +155,7 @@ fun KaraokeTab(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
                     val (n, size) = vm.beatStats()
                     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("$n beat • ${formatSize(size)}", color = cs.onSurfaceVariant, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { vm.deleteAllBeats() }) { Text("Xóa tất cả", color = cs.error) }
+                        TextButton(onClick = { confirmAll = true }) { Text("Xóa tất cả", color = cs.error) }
                     }
                 }
                 items(vm.beatList, key = { it.file.name }) { b ->
@@ -203,6 +204,8 @@ fun KaraokeTab(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
             Spacer(Modifier.height(24.dp))
         }
     }
+    if (confirmAll) ConfirmDialog("Xóa tất cả ${vm.beatList.size} beat?", "Muốn hát lại bằng beat phải tách giọng lại từng bài. Bài gốc vẫn giữ nguyên.",
+        "Xóa tất cả", { confirmAll = false }) { vm.deleteAllBeats() }
     confirmDel?.let { b ->
         AlertDialog(
             onDismissRequest = { confirmDel = null },

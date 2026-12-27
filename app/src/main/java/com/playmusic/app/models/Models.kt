@@ -30,7 +30,12 @@ data class Song(
     val sizeBytes: Long = 0,
     /** thư mục chứa, dạng tương đối như "Music/PlayMusic" */
     val folder: String = "",
-)
+) {
+    /** tên, ca sĩ, album đã bỏ dấu để tìm kiếm; tính một lần rồi giữ lại */
+    val searchText: String by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        listOf(title, artist, album).joinToString("\n") { com.playmusic.app.data.local.Taste.plain(it) }
+    }
+}
 
 data class YtItem(
     val id: String,

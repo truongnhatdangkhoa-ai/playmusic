@@ -79,6 +79,7 @@ private fun VideoSurface(vm: PlayerVM, modifier: Modifier, controls: Boolean, pi
             update = { v ->
                 v.player = vm.videoPlayer
                 v.useController = controls
+                v.keepScreenOn = vm.videoPlaying // đang xem thì màn hình không tự tắt
             },
             onRelease = { it.player = null },
             modifier = Modifier.fillMaxSize()
@@ -189,10 +190,11 @@ fun VideoScreen(vm: PlayerVM, item: YtItem) {
                     Spacer(Modifier.width(6.dp))
                     Text("Chỉ nghe")
                 }
-                OutlinedButton(onClick = { vm.download(item) }) {
+                val ap = vm.downloads[item.id]
+                OutlinedButton(onClick = { vm.download(item) }, enabled = ap == null) {
                     Icon(Icons.Rounded.Download, null)
                     Spacer(Modifier.width(6.dp))
-                    Text("Tải nhạc")
+                    Text(when { ap == null -> "Tải nhạc"; ap < 0f -> "Đã tải nhạc"; else -> "Đang tải ${ap.toInt()}%" })
                 }
             }
             val vp = vm.videoDownloads[item.id]

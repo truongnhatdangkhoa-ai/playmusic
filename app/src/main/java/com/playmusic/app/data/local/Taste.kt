@@ -48,9 +48,10 @@ class Taste(private val prefs: SharedPreferences) {
             "Live" to listOf("live", "concert"),
         )
 
+        private val MARKS = Regex("\\p{Mn}+")
         fun plain(s: String): String =
             Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD)
-                .replace(Regex("\\p{Mn}+"), "").replace('đ', 'd')
+                .replace(MARKS, "").replace('đ', 'd')
 
         /** Tên nghệ sĩ gọn: bỏ "- Topic", "Official", "Music"… */
         fun cleanArtist(a: String): String = a

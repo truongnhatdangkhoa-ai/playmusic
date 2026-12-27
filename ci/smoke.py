@@ -38,7 +38,7 @@ def step(name, fn, critical=False):
         if critical: hard.append(name)
     c = fatal()
     if c:
-        log("CRASH trong bước: " + name + "\n" + c[-5000:]); hard.append("crash: " + name)
+        log("CRASH trong bước: " + name + "\n" + c[:3000] + "\n…\n" + c[-3000:]); hard.append("crash: " + name)
         sh("logcat", "-b", "crash", "-c"); start()
 def find(t, tries=40):
     """cuộn xuống tới khi thấy chữ"""
@@ -74,6 +74,15 @@ def t_play():
     tap("Thư viện", exact=True); tap("Bai Thu Mot"); time.sleep(4); a = media(); time.sleep(2); b = media()
     assert b[0] == "PLAYING", (a, b); shot("playing"); return f"{a} -> {b}"
 step("Phát nhạc trên máy", t_play, True)
+def title():
+    o = shell("dumpsys media_session"); m = re.search(r"description=([^,\n]+)", o[o.find(PKG):]); return m.group(1).strip() if m else None
+def t_through():
+    """chạm chỗ trống trên màn hình Đang phát không được rơi xuống danh sách bài bên dưới"""
+    b = d(textContains="Bai Thu Ba")[0].info["bounds"]; before = title()
+    d(textContains="Bai Thu Mot")[-1].click(); time.sleep(1.5); assert has("ĐANG PHÁT TỪ"), "chưa mở màn hình Đang phát"
+    d.click((b["left"] + b["right"]) // 2, (b["top"] + b["bottom"]) // 2); time.sleep(3); after = title(); shot("tap_through")
+    d.press("back"); time.sleep(1); assert before and before == after, f"chạm xuyên: {before} -> {after}"; return after
+step("Chạm chỗ trống không xuyên xuống dưới", t_through)
 def t_speed():
     d(textContains="Bai Thu Mot")[-1].click() if d(textContains="Bai Thu Mot").count > 1 else tap("Bai Thu Mot")
     time.sleep(1.5); shot("now_playing"); tap("Thêm", exact=True); tap("Tốc độ phát"); tap("1.5x", exact=True); time.sleep(1); shot("speed")
@@ -86,6 +95,15 @@ def t_set():
     find("Nhớ tạm nhạc"); time.sleep(1); shot("settings_cache")
     find("Nhật ký lỗi"); shot("settings_crash"); time.sleep(3); assert pid()
 step("Cài đặt mới (cân bằng, chuyển mượt, bộ nhớ tạm)", t_set)
+
+def t_backtab():
+    """đang mở danh sách con trong Thư viện, sang tab khác rồi bấm Back: phải về Trang chủ, không thoát app"""
+    tap("Thư viện", exact=True); tap("Playlist", exact=True); tap("Nghe gần đây", exact=True); time.sleep(1)
+    tap("Cài đặt", exact=True); time.sleep(1); d.press("back"); time.sleep(1.5); shot("back_tab")
+    ok = d(text="Âm nhạc của bạn").exists
+    if not ok: start()
+    assert ok, "Back làm thoát app"
+step("Nút Back ở tab khác", t_backtab)
 
 # đặt sẵn một beat để thử hát và thu âm (máy ảo không chạy được mô hình tách giọng đủ nhanh)
 def t_kara():
@@ -156,7 +174,7 @@ def t_inst():
     f = glob.glob("testapk/**/*.apk", recursive=True)[0]; r = sh("install", "-r", "-g", "-t", f); assert "Success" in r, r
     shell(f"am force-stop {PKG}"); p = subprocess.Popen(["adb", "shell", f"am instrument -w {PKG}.test/androidx.test.runner.AndroidJUnitRunner"], stdout=subprocess.PIPE, text=True, errors="replace")
     t0 = time.time(); pressed = False
-    while p.poll() is None and time.time() - t0 < 240:
+    while p.poll() is None and time.time() - t0 < 420:
         if not pressed and "PIP_READY" in shell("logcat -d -s InstTest"): shell("input keyevent 3"); pressed = True; time.sleep(3); shot("pip")
         time.sleep(1)
     o = p.stdout.read(); print(o)

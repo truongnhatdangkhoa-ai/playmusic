@@ -58,6 +58,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -189,6 +190,12 @@ private fun hasAudioPermission(ctx: Context): Boolean {
     return ContextCompat.checkSelfPermission(ctx, p) == PackageManager.PERMISSION_GRANTED
 }
 
+/** Màn hình phủ kín: giữ mọi cú chạm lại, chạm chỗ trống không rơi xuống danh sách nằm bên dưới */
+@Composable
+private fun Cover(content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().pointerInput(Unit) {}) { content() }
+}
+
 @Composable
 fun AppRoot(vm: PlayerVM) {
     val ctx = LocalContext.current
@@ -238,14 +245,16 @@ fun AppRoot(vm: PlayerVM) {
         }
     }
     // nút Back ở tab khác Trang chủ: quay về Trang chủ
-    BackHandler(enabled = vm.mainTab != TAB_HOME && vm.libSub == null) { vm.mainTab = TAB_HOME }
+    BackHandler(enabled = vm.mainTab != TAB_HOME && !(vm.mainTab == TAB_LIBRARY && vm.libSub != null)) { vm.mainTab = TAB_HOME }
 
     val cs = androidx.compose.material3.MaterialTheme.colorScheme
+    // có màn hình phủ kín bên trên: dòng nhắn phải hiện trên màn hình đó, không nằm khuất phía dưới
+    val covered = vm.showSearch || showNow || vm.carMode || vm.showKaraoke || (vm.videoItem != null && !vm.videoMinimized)
     Box(Modifier.fillMaxSize().background(cs.background)) {
         Scaffold(
             containerColor = Color.Transparent,
             contentColor = cs.onBackground,
-            snackbarHost = { SnackbarHost(snack) },
+            snackbarHost = { if (!covered) SnackbarHost(snack) },
             bottomBar = {
                 Column(Modifier.background(Brush.verticalGradient(listOf(Color.Transparent, cs.background)))) {
                     MiniPlayer(vm) { showNow = true }
@@ -286,10 +295,10 @@ fun AppRoot(vm: PlayerVM) {
                 }
             }
         }
-        if (vm.showSearch) GlobalSearchScreen(vm) { vm.showSearch = false }
+        if (vm.showSearch) Cover { GlobalSearchScreen(vm) { vm.showSearch = false } }
         if (showNow) {
             BackHandler { showNow = false }
-            NowPlayingScreen(vm) { showNow = false }
+            Cover { NowPlayingScreen(vm) { showNow = false } }
         }
         vm.videoItem?.let { v ->
             if (vm.videoMinimized) {
@@ -300,11 +309,12 @@ fun AppRoot(vm: PlayerVM) {
                         .padding(end = 12.dp, bottom = if (vm.current != null) 190.dp else 96.dp)
                 )
             } else {
-                VideoScreen(vm, v)
+                Cover { VideoScreen(vm, v) }
             }
         }
-        if (vm.carMode) CarModeScreen(vm) { vm.carMode = false }
-        if (vm.showKaraoke) KaraokeScreen(vm) { vm.exitKaraoke() }
+        if (vm.carMode) Cover { CarModeScreen(vm) { vm.carMode = false } }
+        if (vm.showKaraoke) Cover { KaraokeScreen(vm) { vm.exitKaraoke() } }
+        if (covered) SnackbarHost(snack, Modifier.align(androidx.compose.ui.Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp))
     }
 
     vm.update?.let { info ->
