@@ -82,6 +82,7 @@ fun KaraokeScreen(vm: PlayerVM, onClose: () -> Unit) {
                 IconButton(onClick = { portrait() }) { Icon(Icons.Rounded.ScreenRotation, "Màn hình dọc", tint = Color.White.copy(alpha = 0.8f)) }
                 Text(item?.mediaMetadata?.title?.toString() ?: "", color = Color.White.copy(alpha = 0.8f),
                     style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                KaraStyleButton(vm.karaStyle, Color.White.copy(alpha = 0.8f)) { vm.updateKaraStyle(it) }
                 if (vm.recording) TextButton(onClick = { vm.stopRecording() }) { Text("■ Dừng thu ${formatTime(vm.recordMs)}", color = Color(0xFFFF6B7A)) }
                 else IconButton(onClick = { vm.togglePlay() }) {
                     Icon(if (vm.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Phát/Tạm dừng", tint = Color.White.copy(alpha = 0.8f))
@@ -105,6 +106,7 @@ fun KaraokeScreen(vm: PlayerVM, onClose: () -> Unit) {
                     Text(item?.mediaMetadata?.artist?.toString() ?: "", color = Color.White.copy(alpha = 0.7f),
                         style = MaterialTheme.typography.bodySmall, maxLines = 1)
                 }
+                KaraStyleButton(vm.karaStyle, Color.White) { vm.updateKaraStyle(it) }
                 IconButton(onClick = { manual = true }) { Icon(Icons.Rounded.ManageSearch, "Tìm lời thủ công", tint = Color.White) }
                 IconButton(onClick = { setLandscape(act, true) }) { Icon(Icons.Rounded.ScreenRotation, "Xem ngang", tint = Color.White) }
             }
@@ -288,6 +290,6 @@ private fun KaraokeVideo(vm: PlayerVM, lines: List<LrcLine>?, pos: Long, modifie
         val wait = (first - pos) / 1000
         if (wait in 1..9) Text("Chuẩn bị… $wait", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.align(Alignment.TopCenter).padding(top = 20.dp))
-        KaraokeStage(lines, pos, Modifier.fillMaxWidth().align(Alignment.BottomCenter).padding(bottom = 22.dp), maxFont = maxFont)
+        KaraokeStage(lines, pos, Modifier.fillMaxWidth().align(Alignment.BottomCenter).padding(bottom = 22.dp), maxFont = maxFont, style = vm.karaStyle)
     }
 }
