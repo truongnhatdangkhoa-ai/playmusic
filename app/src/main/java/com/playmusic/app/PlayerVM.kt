@@ -651,7 +651,8 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
             tryRestore()
         }, ContextCompat.getMainExecutor(app))
 
-        viewModelScope.launch {
+        // Dispatchers.Main (không phải Main.immediate): đợi khởi tạo xong mọi thuộc tính bên dưới rồi mới chạy
+        viewModelScope.launch(Dispatchers.Main) {
             var ticks = 0
             while (true) {
                 controller?.let {

@@ -38,7 +38,7 @@ def step(name, fn, critical=False):
         if critical: hard.append(name)
     c = fatal()
     if c:
-        log("CRASH trong bước: " + name + "\n" + c[-5000:]); hard.append("crash: " + name)
+        log("CRASH trong bước: " + name + "\n" + c[:3000] + "\n…\n" + c[-3000:]); hard.append("crash: " + name)
         sh("logcat", "-b", "crash", "-c"); start()
 def find(t, tries=40):
     """cuộn xuống tới khi thấy chữ"""
