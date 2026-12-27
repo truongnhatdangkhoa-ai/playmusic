@@ -43,8 +43,7 @@ fun main() {
     val user = File(System.getProperty("user.home"))
     val home = test?.let { File(it, "home") } ?: env("APPDATA")?.let { File(it, "PlayMusic") } ?: File(user, ".playmusic")
     val cache = test?.let { File(it, "cache") } ?: env("LOCALAPPDATA")?.let { File(it, "PlayMusicCache") } ?: File(user, ".cache/playmusic")
-    // ffmpeg đi kèm được bung ra đây ở lần chạy đầu
-    System.setProperty("org.bytedeco.javacpp.cachedir", File(cache, "native").path)
+    System.setProperty("onnxruntime.native.path", Ffmpeg.dir.absolutePath)
     // chỉ chạy một cửa sổ: bản mở sau thoát ngay
     val lock = try { home.mkdirs(); java.io.RandomAccessFile(File(home, "lock"), "rw").channel.tryLock() } catch (_: Exception) { null }
     if (lock == null && test == null) { javax.swing.JOptionPane.showMessageDialog(null, "PlayMusic đang chạy rồi."); return }

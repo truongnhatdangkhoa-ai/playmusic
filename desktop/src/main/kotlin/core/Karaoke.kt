@@ -77,6 +77,8 @@ class BeatMaker(dir: File) {
         if (n < 44100) error("Bài quá ngắn")
         val l = ShortArray(n) { pcm[it * 2] }; val r = ShortArray(n) { pcm[it * 2 + 1] }
         onStage("Đang tách giọng hát", 0f)
+        // nạp trước thư viện C++ đi kèm, để máy chưa cài Visual C++ vẫn chạy được
+        for (n in listOf("vcruntime140", "vcruntime140_1", "msvcp140", "msvcp140_1")) File(Ffmpeg.dir, "$n.dll").takeIf { it.exists() }?.let { try { System.load(it.absolutePath) } catch (_: Throwable) {} }
         val env = OrtEnvironment.getEnvironment()
         val beat = OrtSession.SessionOptions().use { opts ->
             opts.setIntraOpNumThreads((Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 8))

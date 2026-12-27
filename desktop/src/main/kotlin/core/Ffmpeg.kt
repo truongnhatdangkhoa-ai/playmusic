@@ -1,13 +1,15 @@
 package com.playmusic.app
 
-import org.bytedeco.javacpp.Loader
 import org.json.JSONObject
 import java.io.File
 
 /** Gọi ffmpeg/ffprobe đóng gói sẵn trong app */
 object Ffmpeg {
-    val ffmpeg: String by lazy { Loader.load(org.bytedeco.ffmpeg.ffmpeg::class.java) }
-    private val ffprobe: String by lazy { Loader.load(org.bytedeco.ffmpeg.ffprobe::class.java) }
+    /** thư mục chứa ffmpeg và thư viện AI trong bản cài */
+    val dir: File by lazy { File(System.getProperty("compose.application.resources.dir") ?: "build/native/common") }
+    private fun tool(n: String) = File(dir, if (System.getProperty("os.name").startsWith("Windows")) "$n.exe" else n).absolutePath
+    private val ffmpeg by lazy { tool("ffmpeg") }
+    private val ffprobe by lazy { tool("ffprobe") }
 
     /** Không đi qua máy chủ proxy của hệ thống khi đọc từ chính app */
     private fun builder(cmd: List<String>) = ProcessBuilder(cmd).apply { environment()["no_proxy"] = "127.0.0.1" }
@@ -27,7 +29,7 @@ object Ffmpeg {
     data class Tags(val title: String?, val artist: String?, val album: String?, val durationMs: Long, val hasArt: Boolean)
 
     fun probe(f: String): Tags? = try {
-        val p = ProcessBuilder(ffprobe, "-v", "error", "-print_format", "json", "-show_format", "-show_streams", f)
+        val p = builder(listOf(ffprobe, "-v", "error", "-print_format", "json", "-show_format", "-show_streams", f))
             .redirectError(ProcessBuilder.Redirect.DISCARD).start()
         val o = JSONObject(p.inputStream.readBytes().toString(Charsets.UTF_8))
         p.waitFor()
@@ -50,7 +52,7 @@ object Ffmpeg {
     }
 
     fun isAac(f: String): Boolean {
-        val p = ProcessBuilder(ffprobe, "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_name", "-of", "csv=p=0", f).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+        val p = builder(listOf(ffprobe, "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_name", "-of", "csv=p=0", f)).redirectError(ProcessBuilder.Redirect.DISCARD).start()
         return p.inputStream.bufferedReader().readText().trim() == "aac"
     }
 

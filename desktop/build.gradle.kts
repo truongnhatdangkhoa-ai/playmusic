@@ -39,15 +39,34 @@ sourceSets.main {
     resources.srcDir(sharedRes)
 }
 
-// thư viện chạy AI gồm cả Linux và Mac: chỉ giữ phần của máy đang dựng
+// ffmpeg và thư viện AI đặt thẳng vào thư mục cài đặt. Không bung ra lúc chạy: Java trên Windows
+// không nạp được thư viện nằm trong đường dẫn có dấu (ví dụ tên người dùng "Nguyễn").
 val os = org.gradle.internal.os.OperatingSystem.current()
 val ortFull by configurations.creating
+val ffmpegFull by configurations.creating { isTransitive = false }
 val ortSlim by tasks.registering(Jar::class) {
     archiveBaseName = "onnxruntime-slim"
     from({ ortFull.map { zipTree(it) } })
-    exclude("ai/onnxruntime/native/osx*/**", "ai/onnxruntime/native/linux-aarch64/**", "META-INF/*.SF", "META-INF/*.RSA")
-    exclude(if (os.isWindows) "ai/onnxruntime/native/linux*/**" else "ai/onnxruntime/native/win*/**")
+    exclude("ai/onnxruntime/native/**", "META-INF/*.SF", "META-INF/*.RSA")
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}
+val nativeFiles by tasks.registering(Sync::class) {
+    from({ ffmpegFull.map { zipTree(it) } }) {
+        include(if (os.isWindows) "org/bytedeco/ffmpeg/windows-x86_64/*" else "org/bytedeco/ffmpeg/linux-x86_64/*")
+        exclude("**/jni*", "**/libjni*", "**/*.pc", "**/*.cmake")
+        eachFile { path = "common/$name"; if (!name.contains('.')) permissions { unix("755") } }
+    }
+    from({ ortFull.map { zipTree(it) } }) {
+        include(if (os.isWindows) "ai/onnxruntime/native/win-x64/*.dll" else "ai/onnxruntime/native/linux-x64/*.so")
+        eachFile { path = "common/$name" }
+    }
+    // thư viện C++ của Microsoft mà phần AI cần; máy mới cài Windows có thể chưa có
+    if (os.isWindows) from(File(System.getenv("SystemRoot"), "System32")) {
+        include("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "msvcp140_1.dll")
+        into("common")
+    }
+    includeEmptyDirs = false
+    into(layout.buildDirectory.dir("native"))
 }
 
 dependencies {
@@ -60,12 +79,8 @@ dependencies {
     implementation("org.apache.commons:commons-compress:1.27.1")
     ortFull("com.microsoft.onnxruntime:onnxruntime:1.20.0")
     implementation(files(ortSlim))
-    // ffmpeg đóng gói sẵn: đọc mọi loại nhạc, video, nén AAC
-    val natives = if (os.isWindows) "windows-x86_64" else "linux-x86_64"
-    implementation("org.bytedeco:javacpp:1.5.14")
-    implementation("org.bytedeco:javacpp:1.5.14:$natives")
-    implementation("org.bytedeco:ffmpeg:8.1.2-1.5.14")
-    implementation("org.bytedeco:ffmpeg:8.1.2-1.5.14:$natives")
+    // ffmpeg: đọc mọi loại nhạc, video, nén AAC
+    ffmpegFull("org.bytedeco:ffmpeg:8.1.2-1.5.14:" + if (os.isWindows) "windows-x86_64" else "linux-x86_64")
 }
 
 
@@ -81,13 +96,13 @@ compose.desktop {
             description = "Nghe nhạc, YouTube và karaoke"
             vendor = "PlayMusic"
             includeAllModules = true
+            appResourcesRootDir.set(layout.dir(nativeFiles.map { it.destinationDir }))
             windows {
                 iconFile = file("icon.ico")
                 menuGroup = "PlayMusic"
                 menu = true
                 shortcut = true
                 dirChooser = true
-                perUserInstall = true
                 // không đổi: nhờ mã này bản mới cài đè lên bản cũ
                 upgradeUuid = "6b0f2c1e-5d0b-4a5e-9a53-2f6f3a7c9d10"
             }
@@ -96,3 +111,6 @@ compose.desktop {
 }
 kotlin { compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 } }
 java { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+
+// Compose chép thư mục này vào bản đóng gói
+tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(nativeFiles) }
