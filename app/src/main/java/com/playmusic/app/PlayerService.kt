@@ -127,6 +127,7 @@ object SleepTimer {
     private var player: ExoPlayer? = null
     private var endAt = 0L
     private var fade = false
+    private var lastId: String? = null
 
     private val _remaining = MutableStateFlow<Long?>(null)
     val remaining: StateFlow<Long?> = _remaining
@@ -145,8 +146,12 @@ object SleepTimer {
         }
 
         override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+            // bài YouTube kế được nạp thay cho bài cũ (không phải "chuyển bài" của trình phát) nên phải tự nhận ra
+            val newYt = reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED &&
+                mediaItem?.mediaId?.startsWith("yt:") == true && mediaItem.mediaId != lastId
+            lastId = mediaItem?.mediaId
             val left = _tracksLeft.value ?: return
-            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) {
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK || newYt) {
                 val n = left - 1
                 _tracksLeft.value = n
                 if (n <= 1) player?.pauseAtEndOfMediaItems = true

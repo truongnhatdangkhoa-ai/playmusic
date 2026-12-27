@@ -92,6 +92,7 @@ fun SettingsScreen(vm: PlayerVM) {
         uri?.let { vm.importBackup(it) }
     }
     var confirmImport by remember { mutableStateOf(false) }
+    var ask by remember { mutableStateOf<String?>(null) }    // beat | history | taste
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         PmTopBar("Cài đặt")
@@ -135,7 +136,7 @@ fun SettingsScreen(vm: PlayerVM) {
             Text("Gợi ý theo gu", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 10.dp))
             Text(if (vm.tasteSummary.isNotBlank()) "Gu hiện tại: ${vm.tasteSummary}" else "Chưa đủ dữ liệu, hãy nghe thêm vài bài",
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = { vm.resetTaste() }) { Text("Xóa dữ liệu gợi ý") }
+            TextButton(onClick = { ask = "taste" }) { Text("Xóa dữ liệu gợi ý") }
         }
         // 3. Tải xuống
         Group(Icons.Rounded.Download, "Cài đặt tải xuống") {
@@ -197,11 +198,11 @@ fun SettingsScreen(vm: PlayerVM) {
                     Text("$beatCount bài • ${formatSize(beatSize)}" + if (KaraokeEngine.modelReady(ctx)) " • mô hình AI đã tải" else "",
                         color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 }
-                if (beatCount > 0) TextButton(onClick = { vm.deleteAllBeats() }) { Text("Xóa beat") }
+                if (beatCount > 0) TextButton(onClick = { ask = "beat" }) { Text("Xóa beat") }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
                 OutlinedButton(onClick = { vm.refreshLibrary(); vm.status = "Đã quét lại thư viện" }) { Text("Quét lại thư viện") }
-                TextButton(onClick = { vm.clearPlayHistory() }) { Text("Xóa lịch sử nghe") }
+                TextButton(onClick = { ask = "history" }) { Text("Xóa lịch sử nghe") }
             }
         }
         // 5. Equalizer
@@ -279,6 +280,14 @@ fun SettingsScreen(vm: PlayerVM) {
         "eq" -> EqualizerSheet { sheet = null }
         "timer" -> TimerSheet(vm) { sheet = null }
         "speed" -> SpeedSheet(vm) { sheet = null }
+    }
+    when (ask) {
+        "beat" -> ConfirmDialog("Xóa toàn bộ beat karaoke?", "Muốn hát lại bằng beat phải tách giọng lại từng bài. Bài gốc vẫn giữ nguyên.",
+            "Xóa beat", { ask = null }) { vm.deleteAllBeats() }
+        "history" -> ConfirmDialog("Xóa lịch sử nghe?", "Chỉ xóa lịch sử, số lần nghe và nhạc vẫn giữ nguyên.",
+            "Xóa lịch sử", { ask = null }) { vm.clearPlayHistory() }
+        "taste" -> ConfirmDialog("Xóa dữ liệu gợi ý?", "App sẽ học lại gu nghe nhạc của bạn từ đầu.",
+            "Xóa dữ liệu", { ask = null }) { vm.resetTaste() }
     }
     if (confirmImport) AlertDialog(
         onDismissRequest = { confirmImport = false },

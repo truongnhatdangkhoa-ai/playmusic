@@ -94,3 +94,14 @@ class PressFixTest {
         main { assertFalse(vm.isPlaying && vm.videoPlaying) }
     }
 }
+
+class ArtSizeTest {
+    /** Ảnh bìa lớn phải được thu nhỏ khi giải mã (3000x3000 giữ nguyên tốn 36 MB mỗi ảnh) */
+    @Test fun bigCoversAreShrunk() {
+        assertEquals(8, com.playmusic.app.ui.components.ArtCache.sampleSize(3000, 3000, 200))
+        assertEquals(4, com.playmusic.app.ui.components.ArtCache.sampleSize(3000, 3000, 720))
+        assertEquals(1, com.playmusic.app.ui.components.ArtCache.sampleSize(480, 360, 200))
+        assertEquals(0, com.playmusic.app.ui.components.ArtCache.level(156))
+        assertEquals(2, com.playmusic.app.ui.components.ArtCache.level(1080))
+    }
+}

@@ -19,10 +19,12 @@ import android.os.Build
 import android.provider.MediaStore
 
 object LocalLibrary {
+    private val VOLUME = Regex("^/storage/[^/]+/(?:0/)?")
+
     /** "/storage/emulated/0/Music/Abc/x.mp3" -> "Music/Abc" */
     fun folderOf(path: String): String {
         val dir = path.substringBeforeLast('/', "")
-        val m = Regex("^/storage/[^/]+/(?:0/)?").find(dir)
+        val m = VOLUME.find(dir)
         return (if (m != null) dir.substring(m.range.last + 1) else dir).trim('/').ifBlank { "(gốc)" }
     }
 

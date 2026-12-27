@@ -67,12 +67,11 @@ object BgWork {
 
     /** Chạy một việc nền kèm thông báo tiến độ. */
     fun run(ctx: Context, id: String, title: String, block: suspend () -> Unit): Job {
-        val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
-            try { block() } finally { tasks.remove(id) }
-        }
-        // việc bị hủy trước khi kịp chạy thì khối finally ở trên không chạy
-        job.invokeOnCompletion { tasks.remove(id) }
-        tasks[id] = Task(title, job)
+        val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) { block() }
+        val task = Task(title, job)
+        // chỉ xóa đúng việc này: hủy rồi bấm tải lại ngay thì việc mới dùng chung mã không bị xóa nhầm
+        job.invokeOnCompletion { tasks.remove(id, task) }
+        tasks[id] = task
         try {
             ContextCompat.startForegroundService(ctx, Intent(ctx, WorkService::class.java))
         } catch (_: Exception) {
