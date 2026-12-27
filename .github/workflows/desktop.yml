@@ -45,8 +45,9 @@ jobs:
           if (-not $exe) { Write-Output 'Không thấy PlayMusic.exe sau khi cài'; exit 1 }
           Write-Output $exe.FullName
           $dir = "$env:RUNNER_TEMP\Thử nghiệm"
-          $p = Start-Process $exe.FullName -ArgumentList '--selftest',"`"$dir`"" -PassThru -RedirectStandardError err.txt
-          if (-not $p.WaitForExit(900000)) { $p.Kill(); Write-Output 'QUÁ GIỜ' }
+          $env:PLAYMUSIC_SELFTEST = $dir
+          $p = Start-Process $exe.FullName -PassThru -RedirectStandardError err.txt
+          if (-not $p.WaitForExit(600000)) { $p.Kill(); Write-Output 'QUÁ GIỜ' }
           Copy-Item $dir\*.png,$dir\report.txt . -ErrorAction SilentlyContinue
           Get-Content err.txt -Tail 40 -ErrorAction SilentlyContinue
           Get-Content report.txt -Encoding utf8

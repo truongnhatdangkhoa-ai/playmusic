@@ -11,7 +11,7 @@ import java.io.File
 import java.net.InetAddress
 import java.net.InetSocketAddress
 
-/** Tự chạy thử toàn bộ app rồi chụp màn hình: PlayMusic.exe --selftest THƯ_MỤC (dùng trên máy build) */
+/** Tự chạy thử toàn bộ app rồi chụp màn hình: đặt biến môi trường PLAYMUSIC_SELFTEST là thư mục chứa kết quả */
 class SelfTest(private val dir: File) {
     private val out = File(dir, "report.txt")
     private var shots = 0

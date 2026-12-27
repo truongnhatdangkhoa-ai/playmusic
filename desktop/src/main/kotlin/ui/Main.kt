@@ -34,11 +34,12 @@ import java.io.File
 
 private fun env(k: String) = System.getenv(k)?.ifBlank { null }
 
-fun main(args: Array<String>) {
+fun main() {
     // YouTube cần các tiêu đề mà Java mặc định không cho gửi; phải đặt trước kết nối đầu tiên
     System.setProperty("sun.net.http.allowRestrictedHeaders", "true")
     try { javax.swing.UIManager.setLookAndFeel(javax.swing.UIManager.getSystemLookAndFeelClassName()) } catch (_: Exception) {}
-    val test = args.indexOf("--selftest").takeIf { it >= 0 }?.let { File(args[it + 1]) }
+    // máy build đặt biến này để app tự chạy thử (tham số dòng lệnh của Java làm hỏng chữ tiếng Việt)
+    val test = env("PLAYMUSIC_SELFTEST")?.let { File(it) }
     val user = File(System.getProperty("user.home"))
     val home = test?.let { File(it, "home") } ?: env("APPDATA")?.let { File(it, "PlayMusic") } ?: File(user, ".playmusic")
     val cache = test?.let { File(it, "cache") } ?: env("LOCALAPPDATA")?.let { File(it, "PlayMusicCache") } ?: File(user, ".cache/playmusic")
@@ -49,7 +50,7 @@ fun main(args: Array<String>) {
     if (lock == null && test == null) { javax.swing.JOptionPane.showMessageDialog(null, "PlayMusic đang chạy rồi."); return }
     Art.dir = File(cache, "art")
     val music = test?.let { File(it, "music") } ?: File(user, "Music")
-    if (test != null) SelfTest(test).prepare(music)
+    if (test != null) try { SelfTest(test).prepare(music) } catch (e: Throwable) { File(test, "report.txt").writeText("FAIL  chuẩn bị: " + e.stackTraceToString()); Runtime.getRuntime().halt(1) }
     val app = App(home, cache, music)
 
     application(exitProcessOnExit = false) {
