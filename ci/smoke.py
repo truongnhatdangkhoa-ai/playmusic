@@ -189,7 +189,10 @@ def t_safe():
     shell(f"am force-stop {PKG}"); f = f"/data/data/{PKG}/shared_prefs/crashguard.xml"
     ver = re.search(r"versionCode=(\d+)", shell("dumpsys package " + PKG)).group(1); own = shell(f"stat -c %u:%g /data/data/{PKG}/files").strip()
     shell(f"""echo '<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><int name="early" value="2" /><int name="ver" value="{ver}" /></map>' > {f}; chown {own} {f}; restorecon {f}""")
-    shell(f"am start -W -n {PKG}/.MainActivity"); assert has("chế độ an toàn", 10); shot("safe_mode"); tap("Kiểm tra và tải bản cập nhật"); time.sleep(6); shot("safe_update")
+    # Android có thể tự gọi lại dịch vụ nhạc ngay sau force-stop (khung nhạc của hệ thống): tiến trình đó đã nhớ số liệu cũ,
+    # nên phải đóng thêm lần nữa sau khi ghi tệp, liền trước lúc mở app
+    if pid(): log("  (hệ thống đã tự gọi lại app sau force-stop)")
+    shell(f"am force-stop {PKG}; am start -W -n {PKG}/.MainActivity"); assert has("chế độ an toàn", 10), "tệp đếm lỗi: " + shell(f"cat {f}")[:400]; shot("safe_mode"); tap("Kiểm tra và tải bản cập nhật"); time.sleep(6); shot("safe_update")
     tap("Thử mở lại app"); assert has("Trang chủ", 20), "không quay lại được"; shot("safe_back")
 step("Chế độ an toàn", t_safe, True)
 if f"ANR in {PKG}" in sh("logcat", "-d"): log("CẢNH BÁO: app từng bị treo (ANR)"); hard.append("ANR")
