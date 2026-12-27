@@ -7,12 +7,24 @@ on:
       - '**.md'
       - 'docs/**'
   workflow_dispatch:
+    inputs:
+      only:
+        description: Chỉ build một phần (bỏ trống là tất cả)
+        type: choice
+        options: ['', android, pc]
+        default: ''
 
 permissions:
   contents: write
 
 jobs:
+  # Bộ cài Windows; hỏng thì bản điện thoại và TV vẫn phát hành bình thường
+  pc:
+    if: inputs.only != 'android'
+    uses: ./.github/workflows/desktop.yml
+
   build:
+    if: inputs.only != 'pc'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -159,8 +171,8 @@ jobs:
           path: shots
 
   release:
-    needs: [build, smoke, smoke-tv]
-    if: github.ref == 'refs/heads/main'
+    needs: [build, smoke, smoke-tv, pc]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.build.result == 'success' && needs.smoke.result == 'success' && needs.smoke-tv.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -173,10 +185,15 @@ jobs:
         with:
           name: PlayMusic-TV-apk
 
+      - uses: actions/download-artifact@v4
+        if: needs.pc.result == 'success'
+        with:
+          name: PlayMusic-Setup
+
       - name: Publish release (app tự cập nhật từ đây)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "v1.0.${{ github.run_number }}" PlayMusic.apk PlayMusic-TV.apk \
+          gh release create "v1.0.${{ github.run_number }}" $(ls PlayMusic.apk PlayMusic-TV.apk PlayMusic-Setup.msi 2>/dev/null) \
             --title "PlayMusic 1.0.${{ github.run_number }}" \
-            --notes "Điện thoại: tải PlayMusic.apk. TV và box: tải PlayMusic-TV.apk. Bản dựng tự động từ commit ${{ github.sha }}"
+            --notes "Điện thoại: tải PlayMusic.apk. TV và box: tải PlayMusic-TV.apk. Máy tính Windows: tải PlayMusic-Setup.msi. Bản dựng tự động từ commit ${{ github.sha }}"
