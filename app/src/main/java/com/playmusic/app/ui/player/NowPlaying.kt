@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
+import androidx.compose.ui.focus.focusRequester
 import kotlinx.coroutines.delay
 
 // ===================== Thanh phát nhỏ =====================
@@ -156,6 +157,9 @@ fun NowPlayingScreen(vm: PlayerVM, onClose: () -> Unit) {
     val item = vm.current
     val md = item?.mediaMetadata
     val cs = MaterialTheme.colorScheme
+    // TV: mở ra là nút Phát/Tạm dừng được chọn sẵn
+    val playFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    if (TvMode.on) LaunchedEffect(Unit) { delay(400); try { playFocus.requestFocus() } catch (_: Exception) {} }
     val remaining by SleepTimer.remaining.collectAsState()
     val endOfTrack by SleepTimer.endOfTrack.collectAsState()
     val tracksLeft by SleepTimer.tracksLeft.collectAsState()
@@ -208,7 +212,7 @@ fun NowPlayingScreen(vm: PlayerVM, onClose: () -> Unit) {
                 RoundIcon(Icons.Rounded.SkipPrevious, "Bài trước", 60) { vm.previous() }
                 Box(
                     Modifier.size(78.dp).shadow(14.dp, CircleShape, spotColor = PmPrimary).clip(CircleShape).background(AccentBrush)
-                        .clickable { vm.togglePlay() },
+                        .focusRequester(playFocus).clickable { vm.togglePlay() },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(if (vm.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Phát/Tạm dừng",

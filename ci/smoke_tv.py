@@ -110,11 +110,8 @@ def t_now():
         if f and "Bai Thu" in f and "Phát/Tạm dừng" not in f and "•" not in f: break
         key("left" if f and ("Bài kế" in f or "Phát/Tạm dừng" in f) else "down")
     key("ok"); time.sleep(1.5); shot("now_playing"); assert "ĐANG PHÁT TỪ" in screen(), f"chưa mở Đang phát, ô: {f}"
-    f = focus(); assert f, "Đang phát không có ô được chọn"
-    for _ in range(10):
-        if "Hàng đợi" in (focus() or ""): break
-        key("down")
-    f = focus(); assert "Hàng đợi" in f, f"không tới được hàng nút dưới: {f}"
+    f = focus(); assert f and "Phát/Tạm dừng" in f, f"Đang phát phải chọn sẵn nút Phát: {f}"
+    key("down", 3); go("left", "Hàng đợi", 6)
     key("right"); f = focus(); assert "Lời bài hát" in f, f; key("ok"); time.sleep(1.5); shot("lyrics"); assert focus(), "Lời bài hát không có ô được chọn"
     key("back"); time.sleep(1); key("back"); time.sleep(1); assert "ĐANG PHÁT TỪ" not in screen(); f = focus(); assert f and "Bai Thu" in f, f"quay về sai chỗ: {f}"; return f
 step("Màn hình Đang phát và Lời bài hát", t_now)
@@ -128,8 +125,8 @@ def t_kara():
     open("lrc.json", "w").write(json.dumps({"syncedLyrics": "\n".join(lrc)}, ensure_ascii=False))
     open("m.json", "w").write(json.dumps({"id": f"local:{sid}", "title": "Bai Thu Mot", "artist": "CI", "yt": ""}))
     seed({"ci/media/song1.m4a": f"karaoke@local_{sid}.m4a", "m.json": f"karaoke@local_{sid}.json", "lrc.json": f"lyrics@m_local_{sid}.json"}); start()
-    tab("Karaoke"); key("right"); find("YouTube"); go("right", "Beat (1)", 5); key("ok"); go("down", "Bai Thu Mot"); shot("beats")
-    key("right"); f = focus(); assert "Hát" in f, f; key("ok"); time.sleep(3); shot("karaoke"); s = screen(); assert "Beat AI" in s, s[:500]
+    tab("Karaoke"); key("right"); find("YouTube"); go("right", "Beat (1)", 5); key("ok"); go("down", "Xóa beat", 6); shot("beats")
+    go("left", "Hát", 4); key("ok"); time.sleep(3); shot("karaoke"); s = screen(); assert "Beat AI" in s, s[:500]
     f = focus(); assert f and "Phát/Tạm dừng" in f, f"ô được chọn lúc mở: {f}"
     key("down"); go("left", "Hạ tông", 6); go("right", "Tăng tông", 4); key("ok", 2); s = screen(); assert "+2" in s, "tông không đổi"; shot("karaoke_tone")
     time.sleep(10); assert "Tăng tông" not in screen(), "bảng điều khiển không tự ẩn"; shot("karaoke_full")
