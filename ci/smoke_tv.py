@@ -70,6 +70,7 @@ def step(name, fn):
     try: r = fn(); log(f"OK    {name}" + (f": {r}" if r else ""))
     except Exception as e:
         log(f"FAIL  {name}: {type(e).__name__} {str(e)[:900]}"); shot("fail"); bad.append(name)
+        shell(f"am force-stop {PKG}"); start()   # để bước sau không hỏng lây
     c = crash()
     if c: log("CRASH: " + c[:4000]); bad.append("crash: " + name); sh("logcat", "-b", "crash", "-c"); start()
 
@@ -127,9 +128,10 @@ def t_kara():
     seed({"ci/media/song1.m4a": f"karaoke@local_{sid}.m4a", "m.json": f"karaoke@local_{sid}.json", "lrc.json": f"lyrics@m_local_{sid}.json"}); start()
     tab("Karaoke"); key("right"); find("YouTube"); go("right", "Beat (1)", 5); key("ok"); go("down", " beat", 6); shot("beats")
     go("left", "Hát", 4); key("ok"); time.sleep(3); shot("karaoke"); s = screen(); assert "Beat AI" in s, s[:500]
-    for _ in range(8):   # máy ảo vẽ chậm
+    for _ in range(8):   # máy ảo chậm: bảng có thể đã tự ẩn (sau 8 giây) trước khi đọc kịp, khi đó bấm OK mở lại
         f = focus()
-        if f: break
+        if f and "Phát/Tạm dừng" in f: break
+        if "Tăng tông" not in screen(): key("ok")
         time.sleep(1)
     assert f and "Phát/Tạm dừng" in f, f"ô được chọn lúc mở: {f}"
     go("down", "tông", 4); go("left", "Hạ tông", 6); go("right", "Tăng tông", 4); key("ok", 2); s = screen(); assert "+2" in s, "tông không đổi"; shot("karaoke_tone")
