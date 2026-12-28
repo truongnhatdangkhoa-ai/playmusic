@@ -1,5 +1,17 @@
 package com.playmusic.app.ui.components
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import com.playmusic.app.*
 import com.playmusic.app.data.local.*
 import com.playmusic.app.data.repository.*
@@ -75,7 +87,9 @@ fun SongItem(
     leading: (@Composable () -> Unit)? = null,
 ) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 20.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
+        Modifier.fillMaxWidth().padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically
+    ) { Row(
+        Modifier.weight(1f).tvRemember().clickable(onClick = onClick).padding(start = 20.dp, top = 7.dp, bottom = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (leading != null) { leading(); Spacer(Modifier.width(10.dp)) }
@@ -95,6 +109,7 @@ fun SongItem(
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
+        }
         if (onMore != null) IconButton(onClick = onMore) {
             Icon(Icons.Rounded.MoreVert, "Tùy chọn", tint = MaterialTheme.colorScheme.onSurfaceVariant)
         } else Spacer(Modifier.width(12.dp))
@@ -106,7 +121,7 @@ fun SongItem(
 fun QuickTile(icon: ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Column(
         modifier.clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(onClick = onClick).padding(vertical = 14.dp),
+            .tvRemember().clickable(onClick = onClick).padding(vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
@@ -150,9 +165,29 @@ fun PmSearchField(value: String, onValue: (String) -> Unit, placeholder: String,
                   trailing: (@Composable () -> Unit)? = null,
                   onSearch: (() -> Unit)? = null) {
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    // trên TV: đi ngang qua ô tìm không bật bàn phím, bấm OK mới gõ
+    val tv = TvMode.on
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    var typing by remember { mutableStateOf(false) }
+    val field = if (!tv) modifier else modifier.onFocusChanged { if (!it.hasFocus) typing = false }.onPreviewKeyEvent { e ->
+        // ô nhập giữ phím mũi tên để dời con trỏ: phải tự chuyển sang ô kế, không thì remote bị kẹt ở đây
+        val dir = when (e.key) {
+            Key.DirectionUp -> FocusDirection.Up
+            Key.DirectionDown -> FocusDirection.Down
+            Key.DirectionLeft -> FocusDirection.Left.takeIf { !typing }
+            Key.DirectionRight -> FocusDirection.Right.takeIf { !typing }
+            else -> null
+        }
+        when {
+            dir != null -> { if (e.type == KeyEventType.KeyDown) focus.moveFocus(dir); true }
+            typing || !TvMode.isOk(e.key) -> false
+            else -> { if (e.type == KeyEventType.KeyUp) typing = true; true }
+        }
+    }
+    LaunchedEffect(typing) { if (typing) keyboard?.show() }
     OutlinedTextField(
-        value = value, onValueChange = onValue, singleLine = true,
-        placeholder = { Text(placeholder) },
+        value = value, onValueChange = onValue, singleLine = true, readOnly = tv && !typing,
+        placeholder = { Text(if (tv && !typing) "$placeholder (bấm OK để gõ)" else placeholder) },
         leadingIcon = { Icon(Icons.Rounded.Search, null) },
         trailingIcon = trailing ?: if (value.isNotEmpty()) ({ IconButton(onClick = { onValue("") }) { Icon(Icons.Rounded.Close, "Xóa") } }) else null,
         shape = RoundedCornerShape(16.dp),
@@ -162,8 +197,11 @@ fun PmSearchField(value: String, onValue: (String) -> Unit, placeholder: String,
             unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
         ),
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { focus.clearFocus(); onSearch?.invoke() }),
-        modifier = modifier
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = {
+            if (tv) { typing = false; keyboard?.hide() } else focus.clearFocus()
+            onSearch?.invoke()
+        }),
+        modifier = field
     )
 }
 

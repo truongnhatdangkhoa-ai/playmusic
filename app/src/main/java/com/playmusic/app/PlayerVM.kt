@@ -81,6 +81,14 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     fun updateTheme(mode: Int) { themeMode = mode; prefs.edit().putInt("theme", mode).apply() }
 
     /** Phong cách giao diện (màu, góc bo, kiểu chữ) */
+    /** giao diện TV: 0 tự nhận, 1 luôn bật, 2 luôn tắt */
+    var tvPref by mutableIntStateOf(prefs.getInt("tv_mode", 0))
+        private set
+    private val tvDetected = TvMode.detect(app)
+    init { applyTv() }
+    private fun applyTv() { TvMode.on = tvPref == 1 || (tvPref == 0 && tvDetected) }
+    fun updateTvPref(mode: Int) { tvPref = mode; prefs.edit().putInt("tv_mode", mode).apply(); applyTv() }
+
     var styleId by mutableStateOf(prefs.getString("style", "tim") ?: "tim")
         private set
     fun updateStyle(id: String) {

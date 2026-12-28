@@ -7,12 +7,24 @@ on:
       - '**.md'
       - 'docs/**'
   workflow_dispatch:
+    inputs:
+      only:
+        description: Chỉ build một phần (bỏ trống là tất cả)
+        type: choice
+        options: ['', android, pc]
+        default: ''
 
 permissions:
   contents: write
 
 jobs:
+  # Bộ cài Windows; hỏng thì bản điện thoại và TV vẫn phát hành bình thường
+  pc:
+    if: inputs.only != 'android'
+    uses: ./.github/workflows/desktop.yml
+
   build:
+    if: inputs.only != 'pc'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -31,6 +43,30 @@ jobs:
 
       - name: Name the APK
         run: cp app/build/outputs/apk/release/app-release.apk PlayMusic.apk
+
+      - name: Kiểm tra hàm không có trên Android cũ
+        run: gradle :app:lintRelease --no-daemon -PversionCode=${{ github.run_number }} -PversionName=1.0.${{ github.run_number }}
+
+      # Cùng mã nguồn, thêm thư viện 32-bit cho TV và box; bản x86 chỉ để chạy trên máy ảo TV
+      - name: Build bản TV
+        run: |
+          V="-PversionCode=${{ github.run_number }} -PversionName=1.0.${{ github.run_number }}"
+          gradle :app:assembleRelease --no-daemon $V -Pabis=arm64-v8a,armeabi-v7a
+          cp app/build/outputs/apk/release/app-release.apk PlayMusic-TV.apk
+          gradle :app:assembleRelease --no-daemon $V -Pabis=x86
+          cp app/build/outputs/apk/release/app-release.apk tv-emulator.apk
+          for f in PlayMusic.apk PlayMusic-TV.apk tv-emulator.apk; do echo "$f $(stat -c %s $f)"; unzip -l $f | grep -o 'lib/[^/]*/' | sort | uniq -c; done
+          unzip -l PlayMusic-TV.apk | grep -q 'lib/armeabi-v7a/libonnxruntime.so'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PlayMusic-TV-apk
+          path: PlayMusic-TV.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tv-emulator-apk
+          path: tv-emulator.apk
 
       - uses: actions/upload-artifact@v4
         with:
@@ -86,9 +122,57 @@ jobs:
           name: shots
           path: shots
 
+  # Dùng thử giao diện TV bằng phím remote trên máy ảo Android TV cũ và mới
+  smoke-tv:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [24, 28, 34]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: tv-emulator-apk
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-apk
+          path: testapk
+
+      - name: Bật tăng tốc máy ảo
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - run: pip install uiautomator2 pillow
+
+      - name: Thử bằng phím remote
+        env:
+          SHOTS_IN_LOG: ${{ github.ref != 'refs/heads/main' && '1' || '' }}
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: android-tv
+          arch: x86
+          profile: tv_1080p
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: python3 ci/smoke_tv.py
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-tv-${{ matrix.api }}
+          path: shots
+
   release:
-    needs: [build, smoke]
-    if: github.ref == 'refs/heads/main'
+    needs: [build, smoke, smoke-tv, pc]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.build.result == 'success' && needs.smoke.result == 'success' && needs.smoke-tv.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -97,10 +181,19 @@ jobs:
         with:
           name: PlayMusic-apk
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: PlayMusic-TV-apk
+
+      - uses: actions/download-artifact@v4
+        if: needs.pc.result == 'success'
+        with:
+          name: PlayMusic-Setup
+
       - name: Publish release (app tự cập nhật từ đây)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "v1.0.${{ github.run_number }}" PlayMusic.apk \
+          gh release create "v1.0.${{ github.run_number }}" $(ls PlayMusic.apk PlayMusic-TV.apk PlayMusic-Setup.msi 2>/dev/null) \
             --title "PlayMusic 1.0.${{ github.run_number }}" \
-            --notes "Bản dựng tự động từ commit ${{ github.sha }}"
+            --notes "Điện thoại: tải PlayMusic.apk. TV và box: tải PlayMusic-TV.apk. Máy tính Windows: tải PlayMusic-Setup.msi. Bản dựng tự động từ commit ${{ github.sha }}"

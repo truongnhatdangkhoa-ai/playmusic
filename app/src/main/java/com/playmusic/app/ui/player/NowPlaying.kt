@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
+import androidx.compose.ui.focus.focusRequester
 import kotlinx.coroutines.delay
 
 // ===================== Thanh phát nhỏ =====================
@@ -58,9 +59,9 @@ fun MiniPlayer(vm: PlayerVM, onOpen: () -> Unit) {
             .shadow(8.dp, RoundedCornerShape(20.dp))
             .clip(RoundedCornerShape(20.dp))
             .background(cs.surfaceContainerHighest)
-            .clickable(onClick = onOpen)
     ) {
-        Row(Modifier.padding(start = 8.dp, end = 6.dp, top = 8.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).tvRemember().clickable(onClick = onOpen).padding(start = 8.dp, top = 8.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             VinylDisc(item.localConfiguration?.uri, md.artworkUri, vm.isPlaying, Modifier.size(50.dp), secondsPerTurn = 8, showGrooves = false)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
@@ -68,6 +69,7 @@ fun MiniPlayer(vm: PlayerVM, onOpen: () -> Unit) {
                     style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
                 Text(md.artist?.toString() ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            }
             }
             if (vm.loadingStream != null) CircularProgressIndicator(Modifier.size(22.dp).padding(end = 6.dp), strokeWidth = 2.dp)
             Box(
@@ -134,10 +136,11 @@ private fun SeekBar(vm: PlayerVM) {
     val cs = MaterialTheme.colorScheme
     var drag by remember { mutableStateOf<Float?>(null) }
     val dur = vm.durationMs.coerceAtLeast(1L)
-    Slider(
+    PmSlider(
         value = drag ?: (vm.positionMs.toFloat() / dur).coerceIn(0f, 1f),
         onValueChange = { drag = it },
         onValueChangeFinished = { drag?.let { vm.seekTo((it * dur).toLong()) }; drag = null },
+        tvStep = 10_000f / dur,
         colors = SliderDefaults.colors(thumbColor = cs.primary, activeTrackColor = cs.primary,
             inactiveTrackColor = cs.onBackground.copy(alpha = 0.18f))
     )
@@ -154,6 +157,9 @@ fun NowPlayingScreen(vm: PlayerVM, onClose: () -> Unit) {
     val item = vm.current
     val md = item?.mediaMetadata
     val cs = MaterialTheme.colorScheme
+    // TV: mở ra là nút Phát/Tạm dừng được chọn sẵn
+    val playFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    if (TvMode.on) LaunchedEffect(Unit) { delay(400); try { playFocus.requestFocus() } catch (_: Exception) {} }
     val remaining by SleepTimer.remaining.collectAsState()
     val endOfTrack by SleepTimer.endOfTrack.collectAsState()
     val tracksLeft by SleepTimer.tracksLeft.collectAsState()
@@ -169,40 +175,8 @@ fun NowPlayingScreen(vm: PlayerVM, onClose: () -> Unit) {
 
     if (showLyrics) { LyricsScreen(vm) { showLyrics = false }; return }
 
-    Box(Modifier.fillMaxSize()) {
-        ArtBackdrop(vm)
-        Column(
-            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 22.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            // ---- thanh trên ----
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                RoundIcon(Icons.Rounded.KeyboardArrowDown, "Thu nhỏ", onClick = onClose)
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("ĐANG PHÁT TỪ", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
-                    Text(vm.playSource, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Box {
-                    RoundIcon(Icons.Rounded.MoreVert, "Thêm") { menu = true }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        if (song != null) DropdownMenuItem(text = { Text("Thêm vào playlist") }, leadingIcon = { Icon(Icons.Rounded.PlaylistAdd, null) },
-                            onClick = { menu = false; addTo = song })
-                        if (ytItem != null) {
-                            DropdownMenuItem(text = { Text("Tải bài này về máy") }, leadingIcon = { Icon(Icons.Rounded.Download, null) },
-                                enabled = vm.downloads[ytItem.id] == null, onClick = { menu = false; vm.download(ytItem) })
-                            DropdownMenuItem(text = { Text("Xem video") }, leadingIcon = { Icon(Icons.Rounded.SmartDisplay, null) },
-                                onClick = { menu = false; onClose(); vm.openVideo(ytItem) })
-                        }
-                        DropdownMenuItem(text = { Text("Tốc độ phát" + if (vm.speed != 1f) " (${speedLabel(vm.speed)})" else "") },
-                            leadingIcon = { Icon(Icons.Rounded.Speed, null) }, onClick = { menu = false; sheet = "speed" })
-                        DropdownMenuItem(text = { Text("Chế độ lái xe") }, leadingIcon = { Icon(Icons.Rounded.DirectionsCar, null) },
-                            onClick = { menu = false; onClose(); vm.carMode = true })
-                    }
-                }
-            }
-            Spacer(Modifier.weight(0.35f))
-            Turntable(item?.localConfiguration?.uri, md?.artworkUri, vm.isPlaying, Modifier.fillMaxWidth(0.9f))
-            Spacer(Modifier.weight(0.35f))
+    // phần dưới đĩa than: tên bài, thanh thời gian, nút (điện thoại xếp dọc, TV đặt bên phải)
+    val details: @Composable ColumnScope.() -> Unit = {
             // ---- tên bài ----
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -238,7 +212,7 @@ fun NowPlayingScreen(vm: PlayerVM, onClose: () -> Unit) {
                 RoundIcon(Icons.Rounded.SkipPrevious, "Bài trước", 60) { vm.previous() }
                 Box(
                     Modifier.size(78.dp).shadow(14.dp, CircleShape, spotColor = PmPrimary).clip(CircleShape).background(AccentBrush)
-                        .clickable { vm.togglePlay() },
+                        .focusRequester(playFocus).clickable { vm.togglePlay() },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(if (vm.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Phát/Tạm dừng",
@@ -270,6 +244,50 @@ fun NowPlayingScreen(vm: PlayerVM, onClose: () -> Unit) {
                 ActionTile(Icons.Rounded.Timer, if (remaining != null) formatTime(remaining!!) else "Hẹn giờ", timerActive, Modifier.weight(1f)) { sheet = "timer" }
                 ActionTile(Icons.Rounded.Equalizer, "Equalizer", eq.enabled, Modifier.weight(1f)) { sheet = "eq" }
             }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        ArtBackdrop(vm)
+        Column(
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            // ---- thanh trên ----
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                RoundIcon(Icons.Rounded.KeyboardArrowDown, "Thu nhỏ", onClick = onClose)
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("ĐANG PHÁT TỪ", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                    Text(vm.playSource, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Box {
+                    RoundIcon(Icons.Rounded.MoreVert, "Thêm") { menu = true }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        if (song != null) DropdownMenuItem(text = { Text("Thêm vào playlist") }, leadingIcon = { Icon(Icons.Rounded.PlaylistAdd, null) },
+                            onClick = { menu = false; addTo = song })
+                        if (ytItem != null) {
+                            DropdownMenuItem(text = { Text("Tải bài này về máy") }, leadingIcon = { Icon(Icons.Rounded.Download, null) },
+                                enabled = vm.downloads[ytItem.id] == null, onClick = { menu = false; vm.download(ytItem) })
+                            DropdownMenuItem(text = { Text("Xem video") }, leadingIcon = { Icon(Icons.Rounded.SmartDisplay, null) },
+                                onClick = { menu = false; onClose(); vm.openVideo(ytItem) })
+                        }
+                        DropdownMenuItem(text = { Text("Tốc độ phát" + if (vm.speed != 1f) " (${speedLabel(vm.speed)})" else "") },
+                            leadingIcon = { Icon(Icons.Rounded.Speed, null) }, onClick = { menu = false; sheet = "speed" })
+                        if (!TvMode.on) DropdownMenuItem(text = { Text("Chế độ lái xe") }, leadingIcon = { Icon(Icons.Rounded.DirectionsCar, null) },
+                            onClick = { menu = false; onClose(); vm.carMode = true })
+                    }
+                }
+            }
+            if (TvMode.on) Row(Modifier.fillMaxSize().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Turntable(item?.localConfiguration?.uri, md?.artworkUri, vm.isPlaying, Modifier.fillMaxHeight(0.9f))
+                Spacer(Modifier.width(28.dp))
+                Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally, content = details)
+            } else {
+                Spacer(Modifier.weight(0.35f))
+                Turntable(item?.localConfiguration?.uri, md?.artworkUri, vm.isPlaying, Modifier.fillMaxWidth(0.9f))
+                Spacer(Modifier.weight(0.35f))
+                details()
+            }
         }
     }
 
@@ -286,7 +304,7 @@ fun NowPlayingScreen(vm: PlayerVM, onClose: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QueueSheet(vm: PlayerVM, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
+    PmSheet(onDismiss) {
         Text("Hàng đợi (${vm.queue.size})", Modifier.padding(horizontal = 24.dp, vertical = 6.dp), style = MaterialTheme.typography.titleMedium)
         if (vm.ytQueue.isNotEmpty() && vm.current?.mediaId?.startsWith("yt:") == true) {
             Text("Tiếp theo từ YouTube: ${vm.ytQueue.size} bài (${vm.playSource})", color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -296,9 +314,10 @@ fun QueueSheet(vm: PlayerVM, onDismiss: () -> Unit) {
             itemsIndexed(vm.queue) { i, mi ->
                 val isCur = i == vm.currentIndex
                 Row(
-                    Modifier.fillMaxWidth().clickable { vm.skipTo(i); onDismiss() }.padding(start = 24.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Row(Modifier.weight(1f).clickable { vm.skipTo(i); onDismiss() }.padding(start = 24.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
                     SongArt(mi.localConfiguration?.uri, mi.mediaMetadata.artworkUri, Modifier.size(44.dp), 10.dp)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
@@ -306,6 +325,7 @@ fun QueueSheet(vm: PlayerVM, onDismiss: () -> Unit) {
                             color = if (isCur) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                         Text(mi.mediaMetadata.artist?.toString() ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    }
                     }
                     if (isCur) Icon(Icons.Rounded.GraphicEq, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(12.dp))
                     else IconButton(onClick = { vm.removeFromQueue(i) }) { Icon(Icons.Rounded.Close, "Bỏ khỏi hàng đợi", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -325,7 +345,7 @@ fun TimerSheet(vm: PlayerVM, onDismiss: () -> Unit) {
     val tracksLeft by SleepTimer.tracksLeft.collectAsState()
     var custom by remember { mutableStateOf("") }
     val active = remaining != null || endOfTrack || tracksLeft != null
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
+    PmSheet(onDismiss) {
         Column(Modifier.padding(horizontal = 24.dp).verticalScroll(rememberScrollState())) {
             Text("Hẹn giờ tắt nhạc", style = MaterialTheme.typography.titleLarge)
             if (active) Text(
@@ -373,7 +393,7 @@ fun TimerSheet(vm: PlayerVM, onDismiss: () -> Unit) {
 @Composable
 fun EqualizerSheet(onDismiss: () -> Unit) {
     val st by AudioFx.state.collectAsState()
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
+    PmSheet(onDismiss) {
         Column(Modifier.padding(horizontal = 24.dp).verticalScroll(rememberScrollState())) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Equalizer", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
@@ -399,7 +419,7 @@ fun EqualizerSheet(onDismiss: () -> Unit) {
                 st.bandFreqs.forEachIndexed { i, hz ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(if (hz >= 1000) "${hz / 1000} kHz" else "$hz Hz", style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(64.dp))
-                        Slider(
+                        PmSlider(
                             value = st.levels.getOrElse(i) { 0 }.toFloat(),
                             onValueChange = { AudioFx.setBand(i, it.toInt()) },
                             valueRange = st.minLevel.toFloat()..st.maxLevel.toFloat(),
@@ -411,7 +431,7 @@ fun EqualizerSheet(onDismiss: () -> Unit) {
                 }
                 if (st.bassAvailable) {
                     Text("Tăng âm trầm", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 10.dp))
-                    Slider(value = st.bass.toFloat(), onValueChange = { AudioFx.setBass(it.toInt()) }, valueRange = 0f..1000f, enabled = st.enabled)
+                    PmSlider(value = st.bass.toFloat(), onValueChange = { AudioFx.setBass(it.toInt()) }, valueRange = 0f..1000f, enabled = st.enabled)
                 }
             }
             Spacer(Modifier.height(28.dp))
@@ -457,8 +477,8 @@ fun LyricsScreen(vm: PlayerVM, onClose: () -> Unit) {
                     }
                     SyncedLyrics(r.lines, { pos + vm.lyricOffset }) { vm.seekTo((it - vm.lyricOffset).coerceAtLeast(0)) }
                 }
-                r is LyricsResult.Plain -> Text(r.text, style = MaterialTheme.typography.titleMedium, lineHeight = MaterialTheme.typography.titleMedium.lineHeight * 1.3f,
-                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp))
+                r is LyricsResult.Plain -> { val sc = rememberScrollState(); Text(r.text, style = MaterialTheme.typography.titleMedium, lineHeight = MaterialTheme.typography.titleMedium.lineHeight * 1.3f,
+                    modifier = Modifier.fillMaxSize().tvScroll(sc).verticalScroll(sc).padding(24.dp)) }
                 r is LyricsResult.NotFound -> LyricsMessage("Chưa tìm thấy lời cho bài này.", "Tìm thủ công") { manual = true }
                 else -> {}
             }
@@ -496,7 +516,7 @@ private fun SyncedLyrics(lines: List<LrcLine>, pos: () -> Long, onSeek: (Long) -
                 l.text.ifBlank { "♪" },
                 color = color,
                 style = if (active) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                modifier = Modifier.fillMaxWidth().clickable { onSeek(l.timeMs) }.padding(vertical = 9.dp)
+                modifier = Modifier.fillMaxWidth().then(if (TvMode.on) Modifier else Modifier.clickable { onSeek(l.timeMs) }).padding(vertical = 9.dp)
             )
         }
     }
@@ -508,12 +528,12 @@ fun speedLabel(v: Float) = (if (v % 1f == 0f) "%.0f" else if (v * 10 % 1f == 0f)
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SpeedSheet(vm: PlayerVM, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
+    PmSheet(onDismiss) {
         Column(Modifier.padding(horizontal = 24.dp)) {
             Text("Tốc độ phát: ${speedLabel(vm.speed)}", style = MaterialTheme.typography.titleLarge)
             Text("Giọng hát giữ nguyên cao độ. Khi hát karaoke app luôn phát đúng tốc độ gốc.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
-            Slider(value = vm.speed, onValueChange = { vm.updateSpeed(Math.round(it * 20) / 20f) }, valueRange = 0.5f..2f,
+            PmSlider(value = vm.speed, onValueChange = { vm.updateSpeed(Math.round(it * 20) / 20f) }, valueRange = 0.5f..2f,
                 modifier = Modifier.padding(top = 8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { v ->

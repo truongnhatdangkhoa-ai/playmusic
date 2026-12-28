@@ -91,6 +91,10 @@ fun SettingsScreen(vm: PlayerVM) {
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { vm.importBackup(it) }
     }
+    // nhiều TV/box không có trình chọn file hoặc trình duyệt
+    fun openPicker(run: () -> Unit) = try { run() } catch (_: android.content.ActivityNotFoundException) {
+        vm.status = "Máy này không có ứng dụng để mở mục này"
+    }
     var confirmImport by remember { mutableStateOf(false) }
     var ask by remember { mutableStateOf<String?>(null) }    // beat | history | taste
 
@@ -101,6 +105,14 @@ fun SettingsScreen(vm: PlayerVM) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("Tối" to 1, "Sáng" to 2, "Theo máy" to 0).forEach { (label, mode) ->
                     FilterChip(selected = vm.themeMode == mode, onClick = { vm.updateTheme(mode) }, label = { Text(label) })
+                }
+            }
+            Text("Giao diện cho TV", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 14.dp))
+            Text("Bật nếu dùng TV hoặc box với remote mà app chưa tự nhận ra.", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Tự động" to 0, "Bật" to 1, "Tắt" to 2).forEach { (label, mode) ->
+                    FilterChip(selected = vm.tvPref == mode, onClick = { vm.updateTvPref(mode) }, label = { Text(label) })
                 }
             }
             Text("Phong cách", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
@@ -126,7 +138,7 @@ fun SettingsScreen(vm: PlayerVM) {
                 }
             }
             OutlinedButton(onClick = { sheet = "speed" }, modifier = Modifier.padding(top = 6.dp)) { Text("Tốc độ phát: ${speedLabel(vm.speed)}") }
-            SwitchRow("Thu nhỏ video khi ra ngoài app", "Đang xem video mà về màn hình chính, video tiếp tục trong khung nhỏ", vm.pipOn) { vm.updatePip(it) }
+            if (!TvMode.on) SwitchRow("Thu nhỏ video khi ra ngoài app", "Đang xem video mà về màn hình chính, video tiếp tục trong khung nhỏ", vm.pipOn) { vm.updatePip(it) }
             Text("Chất lượng video mặc định", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(360, 480, 720, 1080).forEach { h ->
@@ -222,7 +234,7 @@ fun SettingsScreen(vm: PlayerVM) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
                 Button(onClick = {
-                    exportLauncher.launch("PlayMusic-saoluu-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date()) + ".json")
+                    openPicker { exportLauncher.launch("PlayMusic-saoluu-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date()) + ".json") }
                 }) { Icon(Icons.Rounded.Upload, null); Spacer(Modifier.width(6.dp)); Text("Sao lưu") }
                 OutlinedButton(onClick = { confirmImport = true }) { Icon(Icons.Rounded.Restore, null); Spacer(Modifier.width(6.dp)); Text("Phục hồi") }
             }
@@ -270,7 +282,7 @@ fun SettingsScreen(vm: PlayerVM) {
             Text("Trình phát nhạc cá nhân: nhạc offline và YouTube. Không quảng cáo, không tài khoản, dữ liệu lưu trên máy. Lời bài hát từ LRCLIB.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
             TextButton(onClick = {
-                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/truongnhatdangkhoa-ai/playmusic")))
+                openPicker { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/truongnhatdangkhoa-ai/playmusic"))) }
             }) { Text("Mã nguồn trên GitHub") }
         }
         Spacer(Modifier.height(20.dp))
@@ -293,7 +305,7 @@ fun SettingsScreen(vm: PlayerVM) {
         onDismissRequest = { confirmImport = false },
         title = { Text("Phục hồi từ bản sao lưu?") },
         text = { Text("Dữ liệu hiện tại (playlist, yêu thích, lịch sử, cài đặt) sẽ được thay bằng dữ liệu trong file, rồi app tự khởi động lại. File nhạc không bị ảnh hưởng.") },
-        confirmButton = { TextButton(onClick = { confirmImport = false; importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }) { Text("Chọn file") } },
+        confirmButton = { TextButton(onClick = { confirmImport = false; openPicker { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) } }) { Text("Chọn file") } },
         dismissButton = { TextButton(onClick = { confirmImport = false }) { Text("Hủy") } }
     )
 }

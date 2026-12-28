@@ -10,13 +10,14 @@ android {
 
     defaultConfig {
         applicationId = "com.playmusic.app"
-        minSdk = 26
+        minSdk = 24 // Android 7: nhiều box TV vẫn dùng bản này
         targetSdk = 34
         versionCode = (findProperty("versionCode") as String?)?.toInt() ?: 1
         versionName = (findProperty("versionName") as String?) ?: "1.0.0"
-        // Chỉ chip arm64 (hầu hết điện thoại từ ~2017) để APK nhẹ, tải cập nhật nhanh hơn
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        ndk { abiFilters += listOf("arm64-v8a") }
+        // Mặc định chỉ chip arm64 (hầu hết điện thoại từ ~2017) để APK nhẹ, tải cập nhật nhanh hơn.
+        // Bản TV/box thêm 32-bit: -Pabis=arm64-v8a,armeabi-v7a (đa số TV, box chạy Android 32-bit)
+        ndk { abiFilters += ((findProperty("abis") as String?) ?: "arm64-v8a").split(",") }
     }
 
     signingConfigs {
@@ -54,6 +55,12 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
 
+    // chặn dùng nhầm hàm của Android mới trên máy Android 7
+    lint {
+        checkOnly += "NewApi"
+        abortOnError = true
+    }
+
     packaging {
         jniLibs { useLegacyPackaging = true }
     }
@@ -87,7 +94,8 @@ dependencies {
     // Tách giọng karaoke bằng mô hình Spleeter chạy trên máy
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
     // giải nén gói mô hình .tar.bz2 tải từ bản phát hành chính thức của sherpa-onnx
-    implementation("org.apache.commons:commons-compress:1.27.1")
+    // giữ 1.20: bản mới hơn gọi hàm không có trên Android 7 (TV và box cũ)
+    implementation("org.apache.commons:commons-compress") { version { strictly("1.20") } }
 
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")

@@ -1,5 +1,20 @@
 package com.playmusic.app.ui.youtube
 
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import kotlinx.coroutines.delay
 import com.playmusic.app.*
 import com.playmusic.app.data.local.*
 import com.playmusic.app.data.repository.*
@@ -65,7 +80,7 @@ import androidx.media3.ui.PlayerView
 
 /** Khung hiển thị video, gắn với trình phát dùng chung trong PlayerVM. */
 @Composable
-private fun VideoSurface(vm: PlayerVM, modifier: Modifier, controls: Boolean, pip: Boolean = false) {
+private fun VideoSurface(vm: PlayerVM, modifier: Modifier, controls: Boolean, pip: Boolean = false, onView: (PlayerView) -> Unit = {}) {
     // đang thu nhỏ ngoài app: chỉ khung PipVideo được gắn trình phát
     if (vm.inPip && !pip) { Box(modifier.background(Color.Black)); return }
     Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
@@ -74,6 +89,11 @@ private fun VideoSurface(vm: PlayerVM, modifier: Modifier, controls: Boolean, pi
                 PlayerView(it).apply {
                     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                     setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                    if (TvMode.on) { // phím remote do VideoTv xử lý
+                        isFocusable = false
+                        descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                    }
+                    onView(this)
                 }
             },
             update = { v ->
@@ -105,7 +125,7 @@ internal fun android.content.Context.findActivity(): android.app.Activity? {
 
 /** Ép xoay ngang (chạy được cả khi máy đang khóa xoay) hoặc trả về như cũ. */
 internal fun setLandscape(act: android.app.Activity?, on: Boolean) {
-    act ?: return
+    if (act == null || TvMode.on) return // TV luôn nằm ngang
     act.requestedOrientation = if (on) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
     else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     val ctl = androidx.core.view.WindowCompat.getInsetsController(act.window, act.window.decorView)
@@ -119,9 +139,10 @@ internal fun setLandscape(act: android.app.Activity?, on: Boolean) {
 
 @Composable
 fun VideoScreen(vm: PlayerVM, item: YtItem) {
+    if (TvMode.on) { VideoTv(vm, item); return }
     val act = androidx.compose.ui.platform.LocalContext.current.findActivity()
     // khung thu nhỏ luôn "nằm ngang": không được coi là người dùng xoay máy
-    val small = vm.inPip || act?.isInPictureInPictureMode == true
+    val small = vm.inPip || (android.os.Build.VERSION.SDK_INT >= 24 && act?.isInPictureInPictureMode == true)
     val landscape = !small && LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     // rời màn hình video (thu nhỏ/tắt) thì trả lại hướng màn hình bình thường
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { setLandscape(act, false) } }
@@ -167,78 +188,7 @@ fun VideoScreen(vm: PlayerVM, item: YtItem) {
             ) { Icon(Icons.Rounded.Fullscreen, "Xem ngang toàn màn hình", tint = Color.White) }
         }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
-            Text(item.title, style = MaterialTheme.typography.titleLarge)
-            Text(
-                item.channel + (if (vm.videoLabel.isNotEmpty()) " · ${vm.videoLabel}" else ""),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp)
-            )
-            Spacer(Modifier.size(12.dp))
-            Text("Chất lượng (mạng yếu nên chọn thấp)", style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp, bottom = 12.dp)) {
-                listOf(360, 480, 720, 1080).forEach { h ->
-                    FilterChip(
-                        selected = vm.videoQuality == h,
-                        onClick = { vm.changeVideoQuality(h) },
-                        label = { Text("${h}p") }
-                    )
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = { vm.closeVideo(); vm.playYoutube(item) }) {
-                    Icon(Icons.Rounded.Headphones, null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Chỉ nghe")
-                }
-                val ap = vm.downloads[item.id]
-                OutlinedButton(onClick = { vm.download(item) }, enabled = ap == null) {
-                    Icon(Icons.Rounded.Download, null)
-                    Spacer(Modifier.width(6.dp))
-                    Text(when { ap == null -> "Tải nhạc"; ap < 0f -> "Đã tải nhạc"; else -> "Đang tải ${ap.toInt()}%" })
-                }
-            }
-            val vp = vm.videoDownloads[item.id]
-            OutlinedButton(
-                onClick = { vm.downloadVideo(item) },
-                enabled = vp == null,
-                modifier = Modifier.padding(top = 10.dp)
-            ) {
-                Icon(Icons.Rounded.Download, null)
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    when {
-                        vp == null -> "Tải video ${vm.videoQuality}p"
-                        vp < 0f -> "Đã tải video"
-                        else -> "Đang tải video ${vp.toInt()}%"
-                    }
-                )
-            }
-            if (vp != null && vp >= 0f) {
-                LinearProgressIndicator(progress = { vp / 100f }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
-            }
-            if (vm.videoRelated.isNotEmpty()) {
-                Text("Video liên quan", style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
-                vm.videoRelated.forEach { r ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable { vm.openVideo(r) }.padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        coil.compose.AsyncImage(
-                            model = r.thumbnail, contentDescription = null,
-                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                            modifier = Modifier.width(144.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(r.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                            Text("${r.channel} · ${formatTime(r.durationSec * 1000)}", maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-            }
+            VideoDetails(vm, item)
             Text(
                 "Bấm mũi tên xuống hoặc nút Back để thu nhỏ video và tìm video khác. Bấm nút ⛶ trên video để xem ngang toàn màn hình (kể cả khi máy đang khóa xoay). Video tải về lưu ở Movies/PlayMusic.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -246,6 +196,121 @@ fun VideoScreen(vm: PlayerVM, item: YtItem) {
                 modifier = Modifier.padding(top = 16.dp)
             )
         }
+    }
+}
+
+/** Tên video, chất lượng, nút nghe/tải và video liên quan */
+@Composable
+private fun ColumnScope.VideoDetails(vm: PlayerVM, item: YtItem) {
+    Text(item.title, style = MaterialTheme.typography.titleLarge)
+    Text(
+        item.channel + (if (vm.videoLabel.isNotEmpty()) " · ${vm.videoLabel}" else ""),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 4.dp)
+    )
+    Spacer(Modifier.size(12.dp))
+    Text("Chất lượng (mạng yếu nên chọn thấp)", style = MaterialTheme.typography.labelLarge)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp, bottom = 12.dp)) {
+        listOf(360, 480, 720, 1080).forEach { h ->
+            FilterChip(
+                selected = vm.videoQuality == h,
+                onClick = { vm.changeVideoQuality(h) },
+                label = { Text("${h}p") }
+            )
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Button(onClick = { vm.closeVideo(); vm.playYoutube(item) }) {
+            Icon(Icons.Rounded.Headphones, null)
+            Spacer(Modifier.width(6.dp))
+            Text("Chỉ nghe")
+        }
+        val ap = vm.downloads[item.id]
+        OutlinedButton(onClick = { vm.download(item) }, enabled = ap == null) {
+            Icon(Icons.Rounded.Download, null)
+            Spacer(Modifier.width(6.dp))
+            Text(when { ap == null -> "Tải nhạc"; ap < 0f -> "Đã tải nhạc"; else -> "Đang tải ${ap.toInt()}%" })
+        }
+    }
+    val vp = vm.videoDownloads[item.id]
+    OutlinedButton(
+        onClick = { vm.downloadVideo(item) },
+        enabled = vp == null,
+        modifier = Modifier.padding(top = 10.dp)
+    ) {
+        Icon(Icons.Rounded.Download, null)
+        Spacer(Modifier.width(6.dp))
+        Text(
+            when {
+                vp == null -> "Tải video ${vm.videoQuality}p"
+                vp < 0f -> "Đã tải video"
+                else -> "Đang tải video ${vp.toInt()}%"
+            }
+        )
+    }
+    if (vp != null && vp >= 0f) {
+        LinearProgressIndicator(progress = { vp / 100f }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+    }
+    if (vm.videoRelated.isNotEmpty()) {
+        Text("Video liên quan", style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
+        vm.videoRelated.forEach { r ->
+            Row(
+                Modifier.fillMaxWidth().clickable { vm.openVideo(r) }.padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                coil.compose.AsyncImage(
+                    model = r.thumbnail, contentDescription = null,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.width(144.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(r.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                    Text("${r.channel} · ${formatTime(r.durationSec * 1000)}", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+}
+
+/** Video trên TV: mở ra là xem toàn màn hình, điều khiển bằng remote; bấm xuống để chọn chất lượng, tải về */
+@Composable
+private fun VideoTv(vm: PlayerVM, item: YtItem) {
+    var full by remember(item.id) { mutableStateOf(true) }
+    var hint by remember(item.id) { mutableStateOf(true) }
+    var pv by remember { mutableStateOf<PlayerView?>(null) }
+    val focus = remember { FocusRequester() }
+    BackHandler { if (full) vm.closeVideo() else full = true }
+    LaunchedEffect(item.id) { delay(7000); hint = false }
+    if (!full) {
+        Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(24.dp)) {
+            VideoSurface(vm, Modifier.weight(1.1f).aspectRatio(16f / 9f), controls = false)
+            Column(Modifier.weight(1f).padding(start = 24.dp).verticalScroll(rememberScrollState())) { VideoDetails(vm, item) }
+        }
+        return
+    }
+    fun seek(ms: Long) { vm.videoPlayer?.let { it.seekTo((it.currentPosition + ms).coerceAtLeast(0)) }; pv?.showController() }
+    LaunchedEffect(Unit) { delay(80); try { focus.requestFocus() } catch (_: Exception) {} }
+    Box(Modifier.fillMaxSize().onPreviewKeyEvent { e ->
+        val down = e.type == KeyEventType.KeyDown
+        when {
+            TvMode.isOk(e.key) -> { if (!down) { vm.toggleVideoPlay(); pv?.showController() }; true }
+            e.key == Key.DirectionLeft -> { if (down) seek(-10_000); true }
+            e.key == Key.DirectionRight -> { if (down) seek(10_000); true }
+            e.key == Key.DirectionUp -> { if (down) pv?.showController(); true }
+            e.key == Key.DirectionDown -> { if (!down) full = false; true }
+            else -> false
+        }
+    }) {
+        VideoSurface(vm, Modifier.fillMaxSize(), controls = true) { pv = it }
+        Box(Modifier.fillMaxSize().focusRequester(focus).focusable())
+        if (hint) Text("OK: dừng/phát  •  ◀ ▶: tua 10 giây  •  ▼: chất lượng, tải về  •  Back: thoát", color = Color.White,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 20.dp).clip(RoundedCornerShape(10.dp))
+                .background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 14.dp, vertical = 8.dp))
     }
 }
 

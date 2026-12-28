@@ -82,7 +82,7 @@ fun SongActionsSheet(vm: PlayerVM, song: Song, playlist: Playlist? = null, onDis
         return
     }
     val fav = vm.isFavorite(song.mediaId)
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
+    PmSheet(onDismiss) {
         Row(Modifier.padding(horizontal = 24.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             SongArt(song.uri, null, Modifier.size(56.dp), 12.dp)
             Spacer(Modifier.width(14.dp))
@@ -243,7 +243,7 @@ private fun SongsTab(vm: PlayerVM, songs: List<Song>, title: String, tab: Int) {
 
 @Composable
 private fun SmartRow(icon: ImageVector, title: String, sub: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().tvRemember().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)).background(AccentBrush), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = PmOnAccent, modifier = Modifier.size(28.dp))
         }
@@ -279,7 +279,7 @@ private fun PlaylistTab(vm: PlayerVM, query: String) {
             }
         }
         items(lists, key = { it.id }) { p ->
-            Row(Modifier.fillMaxWidth().clickable { vm.libSub = "pl:" + p.id }.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().tvRemember().clickable { vm.libSub = "pl:" + p.id }.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 PlaylistCover(vm, p, Modifier.size(56.dp))
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {

@@ -30,7 +30,7 @@ Trình phát nhạc cá nhân cho Android: nhạc offline trên máy và YouTube
 **Khác**: sao lưu/phục hồi ra file JSON; tự cập nhật từ [Releases](../../releases) (tải ngầm).
 
 ## Cài đặt
-Tải `PlayMusic.apk` ở mục Releases rồi cài. Các bản sau cập nhật trong app (Cài đặt → Cập nhật ứng dụng).
+Điện thoại tải `PlayMusic.apk`, TV và box tải `PlayMusic-TV.apk` (chạy cả chip 32-bit và 64-bit, từ Android 7) ở mục Releases rồi cài. Máy tính Windows 10/11 (64-bit) tải `PlayMusic-Setup.msi`; Windows có thể cảnh báo vì bộ cài chưa có chữ ký số, bấm "Thông tin thêm" rồi "Vẫn chạy". Các bản sau cập nhật trong app (Cài đặt → Cập nhật ứng dụng).
 
 ## Mã nguồn
 ```
@@ -55,3 +55,5 @@ Dự án dùng cá nhân. Tải nội dung từ YouTube trái điều khoản c�
 - Karaoke: đổi tông, chỉnh lời sớm/trễ, thu âm ghép beat, lưu beat ra thư mục Nhạc.
 - Nhớ tạm nhạc YouTube, chuyển bài mượt, cân bằng âm lượng, tốc độ phát.
 - Video thu nhỏ ngoài app, Android Auto.
+- Android TV và box: giao diện ngang, điều khiển hoàn toàn bằng remote. App tự nhận TV; box không tự nhận thì bật ở Cài đặt → Giao diện → Giao diện cho TV.
+- Máy tính Windows: nghe nhạc trên máy và YouTube, xem video, karaoke toàn màn hình, tách beat bằng AI, thu âm. Mã nằm ở `desktop/`, dùng chung phần tìm YouTube, lời, tách giọng và phong cách với bản điện thoại.

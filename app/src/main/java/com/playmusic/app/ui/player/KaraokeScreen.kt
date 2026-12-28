@@ -1,5 +1,14 @@
 package com.playmusic.app.ui.player
 
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import com.playmusic.app.*
 import com.playmusic.app.data.local.*
 import com.playmusic.app.data.repository.*
@@ -71,6 +80,10 @@ fun KaraokeScreen(vm: PlayerVM, onClose: () -> Unit) {
     var askRecord by remember { mutableStateOf(false) }
     if (askRecord) RecordDialog(vm) { askRecord = false }
     vm.take?.let { TakeSheet(vm, it) }
+    if (TvMode.on) {
+        KaraokeTv(vm, { pos }, lpos, hasBeat, song != null || ytItem != null, onClose, { manual = true }, { askRecord = true })
+        return
+    }
     BackHandler { if (land) portrait() else onClose() }
 
     // ---- màn hình ngang: chỉ còn khung chữ chạy như video karaoke ----
@@ -218,15 +231,110 @@ fun KaraokeScreen(vm: PlayerVM, onClose: () -> Unit) {
     }
 }
 
+/**
+ * Màn hình hát trên TV: lời chiếm toàn màn hình, bảng điều khiển nằm phía trên và tự ẩn khi đang hát.
+ * Bảng đang ẩn: OK hoặc lên/xuống để hiện, trái/phải để tua 10 giây.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun KaraokeTv(vm: PlayerVM, pos: () -> Long, lpos: () -> Long, hasBeat: Boolean, canBeat: Boolean,
+                      onClose: () -> Unit, onSearch: () -> Unit, onRecord: () -> Unit) {
+    val item = vm.current
+    var open by remember { mutableStateOf(true) }
+    var touched by remember { mutableIntStateOf(0) }
+    val panel = open || vm.recording || !vm.isPlaying
+    val play = remember { FocusRequester() }
+    val stage = remember { FocusRequester() }
+    LaunchedEffect(panel, vm.recording) { delay(100); try { (if (panel) play else stage).requestFocus() } catch (_: Exception) {} }
+    LaunchedEffect(open, touched, vm.isPlaying) { if (open && vm.isPlaying) { delay(8000); open = false } }
+    BackHandler { if (vm.recording) vm.stopRecording() else if (panel && vm.isPlaying) open = false else onClose() }
+    val white = Color.White
+    Box(Modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent { e ->
+        val down = e.type == KeyEventType.KeyDown
+        if (down) touched++
+        if (panel) return@onPreviewKeyEvent false
+        when {
+            // mở bảng lúc nhả phím, để cú bấm này không rơi vào nút Phát/Tạm dừng
+            TvMode.isOk(e.key) || e.key == Key.DirectionUp || e.key == Key.DirectionDown -> { if (!down) open = true; true }
+            e.key == Key.DirectionLeft -> { if (down) vm.seekTo((pos() - 10_000).coerceAtLeast(0)); true }
+            e.key == Key.DirectionRight -> { if (down) vm.seekTo(pos() + 10_000); true }
+            else -> false
+        }
+    }) {
+        val r = vm.lyrics
+        LiveKaraokeVideo(vm, (r as? LyricsResult.Synced)?.lines, lpos, Modifier.fillMaxSize(), corner = 0.dp, maxFont = 54.sp)
+        Box(Modifier.fillMaxSize().focusRequester(stage).focusable(enabled = !panel))
+        if (panel) Column(
+            Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.9f), Color.Black.copy(alpha = 0.75f), Color.Transparent)))
+                .padding(start = 28.dp, end = 28.dp, top = 16.dp, bottom = 30.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(item?.mediaMetadata?.title?.toString() ?: "Chưa phát bài nào", color = white,
+                        style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(item?.mediaMetadata?.artist?.toString() ?: "", color = white.copy(alpha = 0.7f),
+                        style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                }
+                Text("${formatTime(pos())} / ${formatTime(vm.durationMs)}", color = white.copy(alpha = 0.8f), style = MaterialTheme.typography.bodyMedium)
+            }
+            if (vm.recording) { Box(Modifier.focusRequester(play).focusGroup()) { RecordingBar(vm) }; return@Column }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TvKey(Icons.Rounded.SkipPrevious, "Bài trước") { vm.previous() }
+                TvKey(Icons.Rounded.Replay10, "Lùi 10 giây") { vm.seekTo((pos() - 10_000).coerceAtLeast(0)) }
+                Box(Modifier.size(56.dp).clip(CircleShape).background(AccentBrush).focusRequester(play).clickable { vm.togglePlay() },
+                    contentAlignment = Alignment.Center) {
+                    Icon(if (vm.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Phát/Tạm dừng", Modifier.size(34.dp), tint = PmOnAccent)
+                }
+                TvKey(Icons.Rounded.Forward10, "Tới 10 giây") { vm.seekTo(pos() + 10_000) }
+                TvKey(Icons.Rounded.SkipNext, "Bài kế") { vm.next() }
+                Spacer(Modifier.weight(1f))
+                listOf("Bài gốc", "Giảm giọng", "Beat AI").forEachIndexed { i, label ->
+                    if (i != 2 || hasBeat) TvPill(label, vm.karaokeMode == i) { vm.setKaraoke(i) }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Stepper("Tông", if (vm.semitone == 0) "Gốc" else "%+d".format(vm.semitone), "Hạ tông", "Tăng tông", Modifier.width(180.dp),
+                    { vm.changeSemitone(0) }, { vm.changeSemitone(-1) }, { vm.changeSemitone(1) })
+                Stepper("Lời", if (vm.lyricOffset == 0) "Chuẩn" else "%+.2fs".format(vm.lyricOffset / 1000f), "Lời trễ hơn", "Lời sớm hơn", Modifier.width(180.dp),
+                    { vm.changeLyricOffset(0) }, { vm.changeLyricOffset(-250) }, { vm.changeLyricOffset(250) })
+                Spacer(Modifier.weight(1f))
+                if (vm.karaokeMode == 2) TvPill("Lọc thêm giọng", vm.beatExtra) { vm.setBeatExtraPref(!vm.beatExtra) }
+                val busy = vm.karaokeStage
+                when {
+                    vm.beatSaving -> Text("Đang lưu beat ${(vm.karaokeProgress * 100).toInt()}%", color = white, style = MaterialTheme.typography.bodyMedium)
+                    busy != null -> TvPill("$busy ${(vm.karaokeProgress * 100).toInt()}% • Hủy", false) { vm.cancelBeat() }
+                    canBeat && !hasBeat -> TvPill("Tạo beat AI", false) { vm.createBeat() }
+                }
+                TvPill("Tìm lời", false, onSearch)
+                TvPill("Thu âm", false) { if (vm.karaokeMode == 2) onRecord() else vm.status = "Thu âm cần Beat AI: hãy tạo beat rồi chọn Beat AI" }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvKey(icon: androidx.compose.ui.graphics.vector.ImageVector, desc: String, onClick: () -> Unit) =
+    Box(Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.12f)).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, desc, Modifier.size(28.dp), tint = Color.White)
+    }
+
+@Composable
+private fun TvPill(label: String, on: Boolean, onClick: () -> Unit) =
+    Text(label, color = if (on) PmOnAccent else Color.White, maxLines = 1, style = MaterialTheme.typography.labelLarge,
+        modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(if (on) PmPrimary else Color.White.copy(alpha = 0.12f))
+            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp))
+
 /** Thanh thời gian của màn hình hát, vẽ lại riêng */
 @Composable
 private fun KaraokeSeekBar(vm: PlayerVM, pos: () -> Long) {
     val dur = vm.durationMs.coerceAtLeast(1L)
     var drag by remember { mutableStateOf<Float?>(null) }
-    Slider(
+    PmSlider(
         value = drag ?: (pos().toFloat() / dur).coerceIn(0f, 1f),
         onValueChange = { drag = it },
         onValueChangeFinished = { drag?.let { vm.seekTo((it * dur).toLong()) }; drag = null },
+        tvStep = 10_000f / dur,
         enabled = !vm.recording,
         colors = SliderDefaults.colors(thumbColor = PmPrimary, activeTrackColor = PmPrimary, inactiveTrackColor = Color.White.copy(alpha = 0.2f))
     )

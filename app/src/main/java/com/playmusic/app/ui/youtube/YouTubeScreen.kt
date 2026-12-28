@@ -65,12 +65,14 @@ fun YouTubeScreen(vm: PlayerVM) {
             vm.showSuggestions && vm.suggestions.isNotEmpty() -> LazyColumn(Modifier.fillMaxSize()) {
                 itemsIndexed(vm.suggestions) { _, sug ->
                     Row(
-                        Modifier.fillMaxWidth().clickable { focus.clearFocus(); vm.pickSuggestion(sug) }.padding(start = 24.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Row(Modifier.weight(1f).clickable { focus.clearFocus(); vm.pickSuggestion(sug) }.padding(start = 24.dp, top = 18.dp, bottom = 18.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.width(16.dp))
                         Text(sug, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                        }
                         IconButton(onClick = { vm.onQueryChange(sug) }) {
                             Icon(Icons.Rounded.NorthWest, "Điền vào ô tìm", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -94,7 +96,7 @@ fun YtResultCard(vm: PlayerVM, item: YtItem) {
     val progress = vm.downloads[item.id]
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)) {
-        Box(Modifier.width(132.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(cs.surfaceVariant).clickable { vm.openVideo(item) }) {
+        Box(Modifier.width(132.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(cs.surfaceVariant).tvRemember().clickable { vm.openVideo(item) }) {
             AsyncImage(model = item.thumbnail, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             Text(formatTime(item.durationSec * 1000), color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp).clip(RoundedCornerShape(4.dp))
@@ -114,7 +116,7 @@ fun YtResultCard(vm: PlayerVM, item: YtItem) {
                     IconButton(onClick = { vm.cancelDownload(item) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.Close, "Hủy tải") }
                 }
                 else -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(onClick = { vm.playYoutube(item) }, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.height(34.dp)) {
+                    FilledTonalButton(onClick = { vm.playYoutube(item) }, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.height(34.dp).tvRemember()) {
                         if (vm.loadingStream == item.id) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                         else Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp)); Text("Nghe thử", style = MaterialTheme.typography.labelMedium)
@@ -145,7 +147,8 @@ fun YtResultCard(vm: PlayerVM, item: YtItem) {
 
 @Composable
 private fun RecoCard(vm: PlayerVM, item: YtItem, source: String) {
-    Column(Modifier.width(176.dp).clickable { vm.playYoutube(item, source) }) {
+    // trên TV bấm vào thẻ là xem video (trong màn hình video có nút Chỉ nghe)
+    Column(Modifier.width(176.dp).tvRemember().clickable { if (TvMode.on) vm.openVideo(item) else vm.playYoutube(item, source) }) {
         Box {
             AsyncImage(
                 model = item.thumbnail, contentDescription = null, contentScale = ContentScale.Crop,
@@ -159,7 +162,7 @@ private fun RecoCard(vm: PlayerVM, item: YtItem, source: String) {
                     .clip(RoundedCornerShape(4.dp)).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.7f))
                     .padding(horizontal = 4.dp, vertical = 1.dp)
             )
-            IconButton(
+            if (!TvMode.on) IconButton(
                 onClick = { vm.openVideo(item) },
                 modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(32.dp)
                     .clip(CircleShape).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f))
