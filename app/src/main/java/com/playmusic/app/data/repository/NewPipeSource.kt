@@ -153,11 +153,15 @@ object NewPipeSource {
     private fun info(url: String): StreamInfo {
         ensureInit()
         val id = idOf(url) ?: url
-        cache[id]?.takeIf { System.currentTimeMillis() - it.at < 3 * 3600_000L }?.let { return it.info }
-        val info = StreamInfo.getInfo(yt, url)
-        cache[id] = Cached(info, System.currentTimeMillis())
-        return info
+        // tiếng, hình và phụ đề hay hỏi cùng lúc: chỉ hỏi YouTube một lần, các bên còn lại chờ dùng chung
+        synchronized(asking.computeIfAbsent(id) { Any() }) {
+            cache[id]?.takeIf { System.currentTimeMillis() - it.at < 3 * 3600_000L }?.let { return it.info }
+            val info = StreamInfo.getInfo(yt, url)
+            cache[id] = Cached(info, System.currentTimeMillis())
+            return info
+        }
     }
+    private val asking = ConcurrentHashMap<String, Any>()
 
     fun forget(id: String) { cache.remove(id) }
 

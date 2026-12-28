@@ -379,6 +379,7 @@ class App(home: File, cache: File, val musicDir: File) {
     @Volatile var videoFrames: VideoFrames? = null
     /** chỉ dùng khi tự chạy thử: phát file này thay cho video YouTube */
     var testVideo: String? = null
+    fun videoFailed() { if (overlay == Overlay.VIDEO) say("Không mở được hình của video này" + (proxy.lastError?.let { ": " + plain(it) } ?: "")) }
     fun videoUrl(t: Track) = testVideo ?: proxy.url(t.ytId!!, "v$videoHeight")
 
     // ---- karaoke ----

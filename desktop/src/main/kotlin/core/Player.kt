@@ -131,20 +131,35 @@ class Player(private val onEnd: () -> Unit, private val onError: (String) -> Uni
 }
 
 /** Khung hình video: ffmpeg giải mã, hiện đúng lúc theo đồng hồ của [clock] (âm thanh) */
-class VideoFrames(private val src: String, private val startMs: Long, val w: Int, val h: Int, private val clock: () -> Long, private val onFrame: (ByteArray) -> Unit) : Thread("video") {
+class VideoFrames(private val src: String, private val startMs: Long, val w: Int, val h: Int, private val clock: () -> Long, private val onFail: () -> Unit = {}, private val onFrame: (ByteArray) -> Unit) : Thread("video") {
     companion object { const val FPS = 30 }
     @Volatile private var dead = false
     @Volatile private var proc: Process? = null
     @Volatile private var sock: java.net.Socket? = null
     @Volatile var shown = 0; private set
+    @Volatile private var door: java.net.ServerSocket? = null
     init { isDaemon = true; start() }
-    // hình đi qua cổng nội bộ thay vì ống dẫn: ống dẫn của Java trên Windows chỉ 4 KB, không kịp 30 hình/giây
-    private val door = java.net.ServerSocket().apply { receiveBufferSize = 1 shl 22; bind(java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 1) }
-    fun kill() { dead = true; proc?.destroyForcibly(); try { door.close(); sock?.close() } catch (_: Exception) {} }
+    private fun shut() { proc?.destroyForcibly(); try { door?.close(); sock?.close() } catch (_: Exception) {} }
+    fun kill() { dead = true; shut() }
 
+    /** Mở không được thì thử lại từ đúng chỗ tiếng đang phát */
     override fun run() {
+        for (i in 0..2) {
+            if (dead) return
+            show(if (i == 0) startMs else clock())
+            if (dead || shown > 0) return
+            try { sleep(500L * (i + 1)) } catch (_: InterruptedException) { return }
+        }
+        if (!dead) onFail()
+    }
+
+    private fun show(startMs: Long) {
         try {
-            val p = Ffmpeg.start("-y", "-ss", "%.3f".format(java.util.Locale.US, startMs / 1000.0), "-i", src, "-an",
+            // hình đi qua cổng nội bộ thay vì ống dẫn: ống dẫn của Java trên Windows chỉ 4 KB, không kịp 30 hình/giây
+            val door = java.net.ServerSocket().apply { receiveBufferSize = 1 shl 22; bind(java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 1) }
+            this.door = door
+            // chỉ đọc đủ phần đầu để biết loại hình rồi chạy ngay, mặc định ffmpeg đọc tới 5 MB
+            val p = Ffmpeg.start("-y", "-probesize", "300000", "-analyzeduration", "300000", "-fpsprobesize", "0", "-ss", "%.3f".format(java.util.Locale.US, startMs / 1000.0), "-i", src, "-an",
                 "-vf", "fps=$FPS,scale=$w:$h:force_original_aspect_ratio=decrease,pad=$w:$h:(ow-iw)/2:(oh-ih)/2", "-f", "rawvideo", "-pix_fmt", "bgra", "tcp://127.0.0.1:${door.localPort}")
             proc = p
             if (dead) { p.destroyForcibly(); return }
@@ -168,6 +183,6 @@ class VideoFrames(private val src: String, private val startMs: Long, val w: Int
                 if (clock() - at > 120 && now - last < 200) continue
                 if (!dead) { onFrame(b); shown++; last = now }
             }
-        } catch (_: Exception) {} finally { kill() }
+        } catch (_: Exception) {} finally { shut() }
     }
 }

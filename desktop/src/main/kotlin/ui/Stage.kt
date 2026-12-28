@@ -228,7 +228,7 @@ fun VideoView(app: App, src: () -> String, height: Int, modifier: Modifier) {
     DisposableEffect(app.generation, app.current?.id, height) {
         val info = org.jetbrains.skia.ImageInfo(w, height, org.jetbrains.skia.ColorType.BGRA_8888, org.jetbrains.skia.ColorAlphaType.OPAQUE)
         var alive = true
-        val v = VideoFrames(src(), app.player.positionMs, w, height, { app.player.positionMs }) { b ->
+        val v = VideoFrames(src(), app.player.positionMs, w, height, { app.player.positionMs }, { scope.launch { if (alive) app.videoFailed() } }) { b ->
             val img = org.jetbrains.skia.Image.makeRaster(info, b, w * 4)
             scope.launch { if (alive) { val old = frame; frame = img; old?.close() } else img.close() }
         }
