@@ -330,6 +330,10 @@ fun SettingsScreen(app: App, exit: () -> Unit) {
                     Text("Gợi ý học theo thói quen nghe, chỉ lưu trên máy này", Modifier.weight(1f), color = cs.onSurface)
                     TextButton({ app.resetTaste() }) { Text("Học lại từ đầu") }
                 }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Gặp lỗi? Chép nhật ký rồi dán gửi cho người làm app. Nhật ký chỉ có tên máy khách, tốc độ tải và lỗi gần đây.", Modifier.weight(1f), color = cs.onSurface)
+                    TextButton({ Log.copy(); app.say("Đã chép nhật ký") }) { Text("Chép nhật ký lỗi") }
+                }
             }
         }
         item {

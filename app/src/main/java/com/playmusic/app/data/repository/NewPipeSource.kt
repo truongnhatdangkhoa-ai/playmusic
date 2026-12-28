@@ -153,11 +153,15 @@ object NewPipeSource {
     private fun info(url: String): StreamInfo {
         ensureInit()
         val id = idOf(url) ?: url
-        cache[id]?.takeIf { System.currentTimeMillis() - it.at < 3 * 3600_000L }?.let { return it.info }
-        val info = StreamInfo.getInfo(yt, url)
-        cache[id] = Cached(info, System.currentTimeMillis())
-        return info
+        // tiếng, hình và phụ đề hay hỏi cùng lúc: chỉ hỏi YouTube một lần, các bên còn lại chờ dùng chung
+        synchronized(asking.computeIfAbsent(id) { Any() }) {
+            cache[id]?.takeIf { System.currentTimeMillis() - it.at < 3 * 3600_000L }?.let { return it.info }
+            val info = StreamInfo.getInfo(yt, url)
+            cache[id] = Cached(info, System.currentTimeMillis())
+            return info
+        }
     }
+    private val asking = ConcurrentHashMap<String, Any>()
 
     fun forget(id: String) { cache.remove(id) }
 
@@ -186,6 +190,12 @@ object NewPipeSource {
     }
 
     private fun height(v: VideoStream): Int = v.resolution.takeWhile { it.isDigit() }.toIntOrNull() ?: 0
+
+    /** Link luồng có sẵn cả hình và tiếng (thường 360p) */
+    suspend fun muxed(item: YtItem, maxHeight: Int): String = withContext(Dispatchers.IO) {
+        val all = info(item.url).videoStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+        (all.filter { height(it) <= maxHeight }.ifEmpty { all }).maxByOrNull { height(it) }?.content ?: error("Không có luồng gộp")
+    }
 
     /** Video tối đa maxHeight (MP4) ghép với âm thanh; không có thì dùng luồng có sẵn tiếng. */
     suspend fun video(item: YtItem, maxHeight: Int = 480): VideoPick = withContext(Dispatchers.IO) {
