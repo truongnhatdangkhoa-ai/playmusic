@@ -62,7 +62,7 @@ class App(home: File, cache: File, val musicDir: File) {
     fun updateDark(v: Int) { darkPref = v; prefs.edit().putInt("dark", v).apply() }
     fun updateStyle(id: String) { AppStyles.firstOrNull { it.id == id }?.let { AppTheme.style = it; prefs.edit().putString("style", id).apply() } }
     var videoHeight by mutableIntStateOf(prefs.getInt("video_height", 720)); private set
-    fun updateVideoHeight(v: Int) { videoHeight = v; prefs.edit().putInt("video_height", v).apply(); generation++ }
+    fun updateVideoHeight(v: Int) { videoHeight = v; lowered = null; prefs.edit().putInt("video_height", v).apply(); generation++ }
     var autoNext by mutableStateOf(prefs.getBoolean("auto_next", true)); private set
     fun updateAutoNext(v: Boolean) { autoNext = v; prefs.edit().putBoolean("auto_next", v).apply() }
     var level by mutableStateOf(prefs.getBoolean("level", true)); private set
@@ -73,10 +73,18 @@ class App(home: File, cache: File, val musicDir: File) {
     private val ytdlp = YtDlp(File(cache, "tools"))
     val proxy = YtProxy(File(cache, "youtube")) { id, kind, attempt ->
         val height = if (kind == "audio") null else kind.drop(1).toInt()
-        if (attempt > 0) NewPipeSource.forget(id)
-        if (attempt >= 2) ytdlp.link(id, height)
-        else try { runBlocking { if (height == null) NewPipeSource.audio(item(id)).url else NewPipeSource.video(item(id), height).videoUrl } }
-        catch (e: Exception) { try { ytdlp.link(id, height) } catch (e2: Exception) { e.addSuppressed(e2); throw e } }
+        val t0 = System.currentTimeMillis()
+        if (attempt == 1) NewPipeSource.forget(id)
+        var how = "NewPipe"
+        try {
+            when {
+                attempt >= 3 || (attempt == 2 && height == null) -> { how = "yt-dlp"; ytdlp.link(id, height) }
+                // luồng hình riêng bị từ chối: dùng luồng có sẵn tiếng, thường là 360p nhưng ít khi bị chặn
+                attempt == 2 -> { how = "luồng gộp"; runBlocking { NewPipeSource.muxed(item(id), height!!) } }
+                else -> try { runBlocking { if (height == null) NewPipeSource.audio(item(id)).url else NewPipeSource.video(item(id), height).videoUrl } }
+                    catch (e: Exception) { Log.add("$kind $id: NewPipe hỏng: ${e.message}"); how = "yt-dlp"; try { ytdlp.link(id, height) } catch (e2: Exception) { e.addSuppressed(e2); throw e } }
+            }.also { Log.add("$kind $id: link lần $attempt từ $how sau ${System.currentTimeMillis() - t0} ms, itag ${YtRequest.param(it, "itag")}, máy khách ${YtRequest.param(it, "c")}, dài ${YtRequest.param(it, "clen")}") }
+        } catch (e: Exception) { Log.add("$kind $id: không lấy được link lần $attempt từ $how sau ${System.currentTimeMillis() - t0} ms: ${e.message}"); throw e }
     }
     var query by mutableStateOf("")
     var results by mutableStateOf<List<YtItem>>(emptyList()); private set
@@ -379,8 +387,22 @@ class App(home: File, cache: File, val musicDir: File) {
     @Volatile var videoFrames: VideoFrames? = null
     /** chỉ dùng khi tự chạy thử: phát file này thay cho video YouTube */
     var testVideo: String? = null
+    /** độ nét tự hạ khi mạng chậm, dùng tới khi tắt app hoặc chọn lại độ nét */
+    var lowered by mutableStateOf<Int?>(null); private set
+    val showHeight: Int get() = minOf(lowered ?: videoHeight, videoHeight)
+    /** Hình không theo kịp tiếng: hạ một nấc độ nét rồi mở lại hình từ chỗ đang nghe. Hết nấc thì chỉ mở lại. */
+    fun videoSlow(): Boolean {
+        val low = listOf(720, 480, 360).firstOrNull { it < showHeight }
+        Log.add("hình chậm ở ${showHeight}p" + if (low != null) ", hạ xuống ${low}p" else "")
+        if (low != null) { lowered = low; say("Video tải chậm, chuyển sang ${low}p") }
+        generation++
+        return low != null
+    }
+    fun reopenVideo() { Log.add("hình đứt giữa chừng, mở lại"); generation++ }
+    /** đã xin được link hình chưa */
+    fun videoLinked(t: Track) = testVideo != null || proxy.linked(t.ytId ?: "", "v$showHeight")
     fun videoFailed() { if (overlay == Overlay.VIDEO) say("Không mở được hình của video này" + (proxy.lastError?.let { ": " + plain(it) } ?: "")) }
-    fun videoUrl(t: Track) = testVideo ?: proxy.url(t.ytId!!, "v$videoHeight")
+    fun videoUrl(t: Track) = testVideo ?: proxy.url(t.ytId!!, "v$showHeight")
 
     // ---- karaoke ----
     var karaMode by mutableStateOf(KaraMode.BEAT); private set

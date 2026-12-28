@@ -191,6 +191,12 @@ object NewPipeSource {
 
     private fun height(v: VideoStream): Int = v.resolution.takeWhile { it.isDigit() }.toIntOrNull() ?: 0
 
+    /** Link luồng có sẵn cả hình và tiếng (thường 360p) */
+    suspend fun muxed(item: YtItem, maxHeight: Int): String = withContext(Dispatchers.IO) {
+        val all = info(item.url).videoStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+        (all.filter { height(it) <= maxHeight }.ifEmpty { all }).maxByOrNull { height(it) }?.content ?: error("Không có luồng gộp")
+    }
+
     /** Video tối đa maxHeight (MP4) ghép với âm thanh; không có thì dùng luồng có sẵn tiếng. */
     suspend fun video(item: YtItem, maxHeight: Int = 480): VideoPick = withContext(Dispatchers.IO) {
         val info = info(item.url)

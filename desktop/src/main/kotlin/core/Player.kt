@@ -43,6 +43,10 @@ class Player(private val onEnd: () -> Unit, private val onError: (String) -> Uni
     @Volatile var semitone = 0; private set
     @Volatile var speed = 1f; private set
     @Volatile var source: String? = null; private set
+    /** đang phát nhưng tạm im để đợi hình của video */
+    @Volatile private var held = false
+    fun hold() = lock.withLock { if (playing && !held) { held = true; s?.out?.pause() } }
+    fun release() = lock.withLock { if (held) { held = false; if (playing) s?.out?.resume() } }
     private val lock = ReentrantLock()
     private var s: Session? = null
     @Volatile private var idlePos = 0L
@@ -55,11 +59,11 @@ class Player(private val onEnd: () -> Unit, private val onError: (String) -> Uni
         s?.kill()
         idlePos = at.coerceAtLeast(0)
         playing = play
-        s = Session(source ?: return, idlePos, speed).also { if (play) it.out.resume(); it.start() }
+        s = Session(source ?: return, idlePos, speed).also { if (play && !held) it.out.resume(); it.start() }
     }
 
     fun pause() = lock.withLock { playing = false; s?.out?.pause(); Unit }
-    fun resume() = lock.withLock { val x = s; if (x == null || x.finished) begin(0, true) else { playing = true; x.out.resume() } }
+    fun resume() = lock.withLock { val x = s; if (x == null || x.finished) begin(0, true) else { playing = true; if (!held) x.out.resume() } }
     fun toggle() = if (playing) pause() else resume()
     fun seek(ms: Long) = lock.withLock { if (source != null) begin(ms, playing) }
     fun setTone(semi: Int, sp: Float) = lock.withLock {
@@ -137,6 +141,11 @@ class VideoFrames(private val src: String, private val startMs: Long, val w: Int
     @Volatile private var proc: Process? = null
     @Volatile private var sock: java.net.Socket? = null
     @Volatile var shown = 0; private set
+    @Volatile private var lastAt = 0L
+    /** luồng hình đã hết hoặc bị đứt sau khi chạy được */
+    @Volatile var ended = false; private set
+    /** hình đang chậm hơn tiếng bao nhiêu mili giây */
+    val lag: Long get() = if (shown == 0 || ended) 0 else clock() - lastAt
     @Volatile private var door: java.net.ServerSocket? = null
     init { isDaemon = true; start() }
     private fun shut() { proc?.destroyForcibly(); try { door?.close(); sock?.close() } catch (_: Exception) {} }
@@ -147,12 +156,14 @@ class VideoFrames(private val src: String, private val startMs: Long, val w: Int
         for (i in 0..2) {
             if (dead) return
             show(if (i == 0) startMs else clock())
-            if (dead || shown > 0) return
+            if (dead) return
+            if (shown > 0) { ended = true; return }
             try { sleep(500L * (i + 1)) } catch (_: InterruptedException) { return }
         }
         if (!dead) onFail()
     }
 
+    private val t0 = System.nanoTime()
     private fun show(startMs: Long) {
         try {
             // hình đi qua cổng nội bộ thay vì ống dẫn: ống dẫn của Java trên Windows chỉ 4 KB, không kịp 30 hình/giây
@@ -163,7 +174,7 @@ class VideoFrames(private val src: String, private val startMs: Long, val w: Int
                 "-vf", "fps=$FPS,scale=$w:$h:force_original_aspect_ratio=decrease,pad=$w:$h:(ow-iw)/2:(oh-ih)/2", "-f", "rawvideo", "-pix_fmt", "bgra", "tcp://127.0.0.1:${door.localPort}")
             proc = p
             if (dead) { p.destroyForcibly(); return }
-            Thread { try { p.errorStream.readAllBytes() } catch (_: Exception) {} }.apply { isDaemon = true; start() }
+            Thread { try { p.errorStream.bufferedReader().lineSequence().take(8).forEach { if (!dead) Log.add("ffmpeg hình: $it") }; p.errorStream.readAllBytes() } catch (_: Exception) {} }.apply { isDaemon = true; start() }
             // ffmpeg hỏng trước khi nối được thì thôi chờ
             Thread { try { p.waitFor() } catch (_: Exception) {}; Thread.sleep(300); try { door.close() } catch (_: Exception) {} }.apply { isDaemon = true; start() }
             val link = door.accept(); sock = link
@@ -176,12 +187,12 @@ class VideoFrames(private val src: String, private val startMs: Long, val w: Int
                 val b = bufs[(i % 2).toInt()]
                 if (input.readNBytes(b, 0, size) < size) break
                 val at = startMs + i * 1000 / FPS
-                i++
+                i++; lastAt = at
                 while (!dead && clock() < at) sleep((at - clock()).coerceIn(1, 40))
                 // trễ thì bỏ bớt khung cho kịp tiếng, nhưng luôn có hình mới ít nhất mỗi 0,2 giây
                 val now = System.nanoTime() / 1_000_000
                 if (clock() - at > 120 && now - last < 200) continue
-                if (!dead) { onFrame(b); shown++; last = now }
+                if (!dead) { onFrame(b); if (shown++ == 0) Log.add("hình đầu tiên ${w}x$h tại ${at / 1000} giây, sau ${(System.nanoTime() - t0) / 1_000_000} ms"); last = now }
             }
         } catch (_: Exception) {} finally { shut() }
     }

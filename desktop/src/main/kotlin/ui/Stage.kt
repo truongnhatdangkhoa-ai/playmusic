@@ -191,7 +191,7 @@ fun VideoScreen(app: App) {
     LaunchedEffect(t?.ytId) { if (t?.ytId == null && app.testVideo == null) app.closeOverlay() }
     if (t == null || t.ytId == null && app.testVideo == null) return
     AutoHide(!app.playing) { show ->
-        VideoView(app, { app.videoUrl(t) }, app.videoHeight, Modifier.fillMaxSize().combinedClickable(interactionSource = null, indication = null, onDoubleClick = { app.fullscreen = !app.fullscreen }) { app.toggle() })
+        VideoView(app, { app.videoUrl(t) }, app.showHeight, Modifier.fillMaxSize().combinedClickable(interactionSource = null, indication = null, onDoubleClick = { app.fullscreen = !app.fullscreen }) { app.toggle() })
         if (show) {
             Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.75f), Color.Transparent))).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -228,12 +228,28 @@ fun VideoView(app: App, src: () -> String, height: Int, modifier: Modifier) {
     DisposableEffect(app.generation, app.current?.id, height) {
         val info = org.jetbrains.skia.ImageInfo(w, height, org.jetbrains.skia.ColorType.BGRA_8888, org.jetbrains.skia.ColorAlphaType.OPAQUE)
         var alive = true
-        val v = VideoFrames(src(), app.player.positionMs, w, height, { app.player.positionMs }, { scope.launch { if (alive) app.videoFailed() } }) { b ->
+        // tiếng đợi hình: chưa có khung đầu thì chưa chạy giờ
+        app.player.hold()
+        val v = VideoFrames(src(), app.player.positionMs, w, height, { app.player.positionMs }, { scope.launch { if (alive) { app.player.release(); app.videoFailed() } } }) { b ->
             val img = org.jetbrains.skia.Image.makeRaster(info, b, w * 4)
-            scope.launch { if (alive) { val old = frame; frame = img; old?.close() } else img.close() }
+            scope.launch { if (alive) { val old = frame; frame = img; old?.close(); app.player.release() } else img.close() }
         }
         app.videoFrames = v
-        onDispose { alive = false; v.kill() }
+        val t = app.current
+        val watch = scope.launch {
+            var waited = 0; var linked = 0
+            while (true) {
+                delay(250)
+                // đứt giữa chừng: mở lại từ chỗ đang nghe
+                if (v.ended) { if (app.testVideo == null && app.duration - app.pos > 5000) { delay(1000); app.reopenVideo() }; break }
+                if (v.shown > 0) { if (app.playing && v.lag > 2500) { app.videoSlow(); break } else continue }
+                waited += 250; if (t != null && app.videoLinked(t)) linked += 250
+                if (linked > 8000 && height > 360) { app.videoSlow(); break }
+                // đợi quá lâu: cho tiếng chạy trước, hình vẫn tiếp tục tải
+                if (waited == 25_000) { app.player.release(); app.say("Hình tải lâu quá, bạn nghe tiếng trước nhé") }
+            }
+        }
+        onDispose { alive = false; watch.cancel(); v.kill(); app.player.release() }
     }
     LaunchedEffect(app.current?.id) { frame = null }
     Box(modifier, contentAlignment = Alignment.Center) {

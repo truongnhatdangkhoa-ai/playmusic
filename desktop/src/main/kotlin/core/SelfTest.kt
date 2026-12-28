@@ -113,12 +113,32 @@ class SelfTest(private val dir: File) {
             until("hình", 20) { (app.videoFrames?.shown ?: 0) > 20 }; val n = app.videoFrames!!.shown; val p = app.pos; delay(3000)
             val fps = (app.videoFrames!!.shown - n) * 1000.0 / (app.pos - p); shot("video"); app.testVideo = null; app.closeOverlay(); check(fps > 8) { "chỉ $fps hình/giây" }; "%.0f hình/giây".format(fps)
         }
+        step("Video qua mạng chậm: tiếng đợi hình") {
+            val src = File(dir, "clip.mp4").readBytes()
+            val srv = com.sun.net.httpserver.HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
+            srv.executor = java.util.concurrent.Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
+            srv.createContext("/") { ex ->
+                Thread.sleep(1500)
+                val (a, b) = Regex("bytes=(\\d+)-(\\d+)").find(ex.requestHeaders.getFirst("Range"))!!.destructured
+                val e = minOf(b.toInt(), src.size - 1); ex.responseHeaders.set("Content-Range", "bytes $a-$e/${src.size}")
+                ex.sendResponseHeaders(206, e - a.toLong() + 1); ex.responseBody.use { it.write(src, a.toInt(), e - a.toInt() + 1) }
+            }
+            srv.start()
+            val p = YtProxy(File(dir, "proxyvideo")) { _, _, _ -> "http://127.0.0.1:${srv.address.port}/x" }
+            app.pause(); val old = app.videoFrames; app.testVideo = p.url("abcdefghijk", "v720"); app.play(app.songs, 0); app.overlay = Overlay.VIDEO
+            until("bắt đầu mở hình", 5) { app.videoFrames !== old }; delay(700); val at = app.pos
+            check(app.videoFrames!!.shown == 0 && at < 600) { "giờ chạy trước khi có hình: $at ms" }
+            until("hình", 20) { (app.videoFrames?.shown ?: 0) > 30 }; val lag = app.videoFrames!!.lag
+            check(app.pos > at + 500 && lag < 500) { "tiếng ${app.pos}, hình chậm $lag ms" }
+            app.testVideo = null; app.closeOverlay(); srv.stop(0); "chờ đúng, hình chậm hơn tiếng $lag ms"
+        }
         step("Phong cách và cài đặt") { app.tab = Tab.SETTINGS; app.updateStyle("ocean"); shot("settings"); app.updateDark(1); shot("settings_light"); app.updateDark(2); app.updateStyle("tim"); "đổi được" }
         step("Tìm YouTube", must = false) { app.tab = Tab.YOUTUBE; app.search("Người Dưng Jack"); until("kết quả", 30) { app.results.isNotEmpty() || app.searchError != null }; check(app.results.isNotEmpty()) { app.searchError ?: "" }; shot("youtube"); "${app.results.size} bài, bài đầu: ${app.results[0].title}" }
         step("Nghe YouTube", must = false) { app.play(app.results.map(Track::of), 0); until("nhạc YouTube", 45) { app.pos > 1500 }; app.current!!.title }
         step("Xem YouTube", must = false) { val old = app.videoFrames; app.openVideo(app.current!!); until("hình YouTube", 45) { app.videoFrames !== old && (app.videoFrames?.shown ?: 0) > 20 }; shot("youtube_video"); app.closeOverlay(); "có hình" }
         step("Tải YouTube", must = false) { val y: YtItem = app.results[1]; app.download(Track.of(y)); until("tải xong", 90) { y.id !in app.downloads }; check(app.isDownloaded(Track.of(y))) { app.status ?: "" }; y.title }
         step("Kiểm tra bản mới", must = false) { val i = withContext(Dispatchers.IO) { Update.check() }; check(Update.newer("1.0.80", "1.0.9") && !Update.newer("1.0.9", "1.0.9")); "đang dùng ${Update.version}, bản mới: ${i?.version}" }
+        log(Log.text().lines().takeLast(60).joinToString("\n") { "   | $it" })
         if (!File(dir, "FAILED").exists()) log("ĐẠT")
     }
 }

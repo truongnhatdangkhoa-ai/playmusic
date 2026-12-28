@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * và giữ nhạc đã nghe trong bộ nhớ tạm để tua và nghe lại ngay.
  */
 class YtProxy(private val cacheDir: File, private val resolve: (id: String, kind: String, attempt: Int) -> String) {
-    private companion object { const val AHEAD = 12; const val KEEP = 48 }
+    private companion object { const val AHEAD = 12; const val LAST = 3; const val KEEP = 48 }
     private val token = java.util.UUID.randomUUID().toString().replace("-", "")
     private val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
     private val pool = Executors.newCachedThreadPool { Thread(it, "yt-proxy").apply { isDaemon = true } }
@@ -66,6 +66,8 @@ class YtProxy(private val cacheDir: File, private val resolve: (id: String, kind
 
     /** dừng hẳn, không thử lại */
     private class Gone(m: String) : IOException(m)
+    /** máy chủ từ chối link này */
+    private class Refused(m: String) : IOException(m)
     /** link dùng cho lần mở kế tiếp, xem [Remote.renew] */
     private val replaced = ConcurrentHashMap<String, String>()
 
@@ -85,11 +87,17 @@ class YtProxy(private val cacheDir: File, private val resolve: (id: String, kind
         fun chunk(from: Long, size: Int, sink: (ByteArray, Int) -> Unit): Int {
             var got = 0
             var last: Exception? = null
-            for (attempt in 0..3) {
+            var again = false
+            for (attempt in 0..LAST + 1) {
                 val used = link
                 try { return got + fetch(used, from + got, size - got) { b, n -> started = true; sink(b, n); got += n } }
                 catch (e: Gone) { throw e }
-                catch (e: Exception) { last = e; lastError = e.message; if (attempt == 1) Thread.sleep(600) else if (attempt < 3) renew(used) }
+                catch (e: Exception) {
+                    last = e; lastError = e.message
+                    Log.add("$kind $id: khúc ${from / 1024} KB hỏng sau ${got / 1024} KB: ${e.message ?: e.javaClass.simpleName}")
+                    // mạng chập chờn thì thử lại link cũ một lần, còn bị từ chối thì đổi link ngay
+                    if (e !is Refused && !again) { again = true; Thread.sleep(400) } else if (attempt <= LAST) renew(used)
+                }
             }
             throw last!!
         }
@@ -97,7 +105,8 @@ class YtProxy(private val cacheDir: File, private val resolve: (id: String, kind
         /** Các khúc tải cùng lúc hay hỏng cùng lúc: chỉ lấy link mới một lần cho cả nhóm */
         @Synchronized private fun renew(bad: String) {
             if (link != bad) return
-            val new = resolve(id, kind, minOf(++renewed, 2))
+            var new: String? = null
+            while (new == null) new = try { resolve(id, kind, minOf(++renewed, LAST)) } catch (e: Exception) { lastError = e.message; if (renewed >= LAST) throw e else null }
             // link mới là file khác (chất lượng khác): không nối tiếp vào phần đã tải được, phải mở lại từ đầu bằng link đó
             if (started && YtRequest.param(new, "clen") != YtRequest.param(bad, "clen")) { replaced["$kind/$id"] = new; throw Gone("đổi luồng") }
             length = YtRequest.param(new, "clen")?.toLongOrNull() ?: if (YtRequest.isYt(bad)) -1L else length
@@ -107,7 +116,8 @@ class YtProxy(private val cacheDir: File, private val resolve: (id: String, kind
         /** Trả về số byte nhận thêm; phần đã nhận trước khi đứt vẫn được giữ qua [sink] */
         private fun fetch(link: String, from: Long, size: Int, sink: (ByteArray, Int) -> Unit): Int {
             if (size <= 0 || length in 1..from) return 0
-            val yt = YtRequest.isYt(link)
+            // cách hỏi riêng của YouTube không cho biết độ dài, nên link thiếu độ dài thì hỏi kiểu thường
+            val yt = YtRequest.isYt(link) && length > 0
             val end = from + size - 1
             val c = URL(if (yt) YtRequest.chunkUrl(link, from, end) else link).openConnection() as HttpURLConnection
             var ok = false
@@ -117,10 +127,10 @@ class YtProxy(private val cacheDir: File, private val resolve: (id: String, kind
                     YtRequest.headers(link).forEach { (k, v) -> c.setRequestProperty(k, v) }
                     c.requestMethod = "POST"; c.doOutput = true
                     c.outputStream.use { it.write(YtRequest.BODY) }
-                } else { c.setRequestProperty("User-Agent", WEB_UA); c.setRequestProperty("Range", "bytes=$from-$end") }
+                } else { (if (YtRequest.isYt(link)) YtRequest.headers(link) else mapOf("User-Agent" to WEB_UA)).forEach { (k, v) -> c.setRequestProperty(k, v) }; c.setRequestProperty("Range", "bytes=$from-$end") }
                 val code = c.responseCode
                 if (code == 416) return 0
-                if (code != 206 && code != 200) throw IOException("YouTube trả lời HTTP $code")
+                if (code != 206 && code != 200) throw Refused("YouTube trả lời HTTP $code")
                 if (code == 200 && from > 0 && !yt) throw IOException("máy chủ không cho tua")
                 if (length < 0) c.getHeaderField("Content-Range")?.substringAfterLast('/')?.toLongOrNull()?.let { length = it }
                 val want = if (length > 0) minOf(size.toLong(), length - from).toInt() else size
@@ -139,6 +149,9 @@ class YtProxy(private val cacheDir: File, private val resolve: (id: String, kind
         }
     }
 
+    /** đã có link của video này chưa (chưa có nghĩa là còn đang hỏi YouTube) */
+    fun linked(id: String, kind: String) = synchronized(videos) { videos["$kind/$id"]?.linked == true }
+
     private fun video(id: String, kind: String): Video {
         val gone = ArrayList<Video>()
         val v = synchronized(videos) {
@@ -155,11 +168,14 @@ class YtProxy(private val cacheDir: File, private val resolve: (id: String, kind
     /** Video: chia khúc 0,5 MB, tải khúc đang cần ngay và tải trước vài khúc sau đó, chỉ giữ phần gần chỗ đang xem trong bộ nhớ */
     private inner class Video(val id: String, val kind: String) : Source {
         private val size = 1 shl 19
-        private inner class Block { val data = ByteArray(size); @Volatile var have = 0; @Volatile var done = false; @Volatile var error: Exception? = null }
+        private inner class Block { val data = ByteArray(size); @Volatile var have = 0; @Volatile var done = false; @Volatile var error: Exception? = null; val born = System.nanoTime(); fun ms() = (System.nanoTime() - born) / 1_000_000 }
         private val blocks = LinkedHashMap<Long, Block>(32, 0.75f, true)
         private val mon = Object()
         private val remote = lazy { Remote(id, kind) }
         private val ahead = AtomicInteger()
+        /** số khúc tải trước cùng lúc: YouTube bóp tốc độ từng kết nối thì mở thêm kết nối */
+        @Volatile private var lanes = 2
+        val linked get() = remote.isInitialized()
         @Volatile private var closed = false
         @Volatile var failed = false; private set
         @Volatile private var want = 0L
@@ -185,13 +201,16 @@ class YtProxy(private val cacheDir: File, private val resolve: (id: String, kind
                     synchronized(mon) { b.have += n; mon.notifyAll() }
                 }
                 synchronized(mon) { b.done = true; mon.notifyAll() }
+                val speed = b.have / maxOf(b.ms(), 1) // KB/giây
+                lanes = if (b.have < size) lanes else (700 / maxOf(speed, 1)).toInt().coerceIn(2, 6)
+                if (i < 3 || speed < 150) Log.add("$kind $id: khúc $i ${b.have / 1024} KB trong ${b.ms()} ms, $lanes luồng")
                 if (i == want) readAhead()
             } catch (e: Exception) { synchronized(mon) { b.error = e; mon.notifyAll() } }
         }
 
-        /** Tải trước [AHEAD] khúc, mỗi lúc tối đa 2 khúc để dành mạng cho khúc đang xem */
+        /** Tải trước [AHEAD] khúc, mỗi lúc [lanes] khúc */
         private fun readAhead() {
-            while (!closed && ahead.get() < 2) {
+            while (!closed && ahead.get() < lanes) {
                 val i = synchronized(mon) { (want + 1..want + AHEAD).firstOrNull { it * size < length && blocks[it] == null }?.also { blocks[it] = Block(); trim() } } ?: return
                 val b = synchronized(mon) { blocks[i] } ?: return
                 ahead.incrementAndGet()
@@ -212,8 +231,8 @@ class YtProxy(private val cacheDir: File, private val resolve: (id: String, kind
             want = i
             val b = need(i)
             await(b) { b.have > o || b.done }
-            // khúc đang cần được dùng trọn đường truyền, xong rồi mới tải trước
-            if (b.done) readAhead()
+            // khúc đang cần được dùng trọn đường truyền, xong hoặc chậm quá mới tải trước
+            if (b.done || b.ms() > 700) readAhead()
             return b.data.copyOfRange(o, maxOf(o, minOf(b.have, o + max)))
         }
     }
