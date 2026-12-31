@@ -38,6 +38,9 @@ enum class KaraMode(val label: String) { BEAT("Beat AI"), CUT("Giảm giọng nh
 data class PlaylistD(val id: String, val name: String, val tracks: List<Track>)
 data class Working(val track: Track, val stage: String, val progress: Float)
 
+/** đợi NewPipe bao lâu thì gọi thêm yt-dlp (mili giây) */
+private const val PATIENCE = 5000L
+
 /** Toàn bộ trạng thái và thao tác của app trên máy tính */
 class App(home: File, cache: File, val musicDir: File) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -61,8 +64,11 @@ class App(home: File, cache: File, val musicDir: File) {
     var darkPref by mutableIntStateOf(prefs.getInt("dark", 2)); private set
     fun updateDark(v: Int) { darkPref = v; prefs.edit().putInt("dark", v).apply() }
     fun updateStyle(id: String) { AppStyles.firstOrNull { it.id == id }?.let { AppTheme.style = it; prefs.edit().putString("style", id).apply() } }
+    /** bảng chọn độ nét trên màn hình video đang mở */
+    var pickingQuality by mutableStateOf(false)
+    val videoHeights = listOf(360, 480, 720, 1080)
     var videoHeight by mutableIntStateOf(prefs.getInt("video_height", 720)); private set
-    fun updateVideoHeight(v: Int) { videoHeight = v; lowered = null; prefs.edit().putInt("video_height", v).apply(); generation++ }
+    fun updateVideoHeight(v: Int) { if (v == videoHeight && lowered == null) return; videoHeight = v; lowered = null; prefs.edit().putInt("video_height", v).apply(); generation++ }
     var autoNext by mutableStateOf(prefs.getBoolean("auto_next", true)); private set
     fun updateAutoNext(v: Boolean) { autoNext = v; prefs.edit().putBoolean("auto_next", v).apply() }
     var level by mutableStateOf(prefs.getBoolean("level", true)); private set
@@ -81,11 +87,28 @@ class App(home: File, cache: File, val musicDir: File) {
                 attempt >= 3 || (attempt == 2 && height == null) -> { how = "yt-dlp"; ytdlp.link(id, height) }
                 // luồng hình riêng bị từ chối: dùng luồng có sẵn tiếng, thường là 360p nhưng ít khi bị chặn
                 attempt == 2 -> { how = "luồng gộp"; runBlocking { NewPipeSource.muxed(item(id), height!!) } }
-                else -> try { runBlocking { if (height == null) NewPipeSource.audio(item(id)).url else NewPipeSource.video(item(id), height).videoUrl } }
-                    catch (e: Exception) { Log.add("$kind $id: NewPipe hỏng: ${e.message}"); how = "yt-dlp"; try { ytdlp.link(id, height) } catch (e2: Exception) { e.addSuppressed(e2); throw e } }
+                else -> first(id, kind, height) { how = it }
             }.also { Log.add("$kind $id: link lần $attempt từ $how sau ${System.currentTimeMillis() - t0} ms, itag ${YtRequest.param(it, "itag")}, máy khách ${YtRequest.param(it, "c")}, dài ${YtRequest.param(it, "clen")}") }
         } catch (e: Exception) { Log.add("$kind $id: không lấy được link lần $attempt từ $how sau ${System.currentTimeMillis() - t0} ms: ${e.message}"); throw e }
     }
+    private val askers = java.util.concurrent.Executors.newCachedThreadPool { Thread(it, "yt-link").apply { isDaemon = true } }
+    /** Hỏi NewPipe trước; quá [PATIENCE] mili giây chưa xong thì chạy thêm yt-dlp, bên nào xong trước dùng bên đó */
+    private fun first(id: String, kind: String, height: Int?, how: (String) -> Unit): String {
+        val done = java.util.concurrent.LinkedBlockingQueue<Pair<String, Result<String>>>()
+        askers.execute { done += "NewPipe" to runCatching { runBlocking { if (height == null) NewPipeSource.audio(item(id)).url else NewPipeSource.video(item(id), height).videoUrl } } }
+        fun backup() = askers.execute { done += "yt-dlp" to runCatching { ytdlp.link(id, height, false) } }
+        var got = done.poll(PATIENCE, java.util.concurrent.TimeUnit.MILLISECONDS)
+        if (got == null) Log.add("$kind $id: NewPipe quá $PATIENCE ms, chạy thêm yt-dlp")
+        else if (got.second.isFailure) Log.add("$kind $id: NewPipe hỏng: ${got.second.exceptionOrNull()?.message}")
+        val main = got
+        if (main == null || main.second.isFailure) { backup(); got = done.take() }
+        // bên về trước bị hỏng thì đợi nốt bên kia
+        if (got!!.second.isFailure && main == null) { Log.add("$kind $id: ${got.first} hỏng: ${got.second.exceptionOrNull()?.message}"); val other = done.take(); if (other.second.isSuccess || other.first == "NewPipe") got = other }
+        how(got.first)
+        // hỏng cả hai: báo lỗi của NewPipe vì rõ nghĩa hơn
+        return got.second.getOrElse { throw main?.second?.exceptionOrNull() ?: it }
+    }
+
     var query by mutableStateOf("")
     var results by mutableStateOf<List<YtItem>>(emptyList()); private set
     var searching by mutableStateOf(false); private set
@@ -132,6 +155,7 @@ class App(home: File, cache: File, val musicDir: File) {
         else -> m.take(160)
     }
 
+    private var warmed = false
     /** Trang chủ: thịnh hành và gợi ý theo gu, cùng cách làm với bản điện thoại */
     fun loadHome(force: Boolean = false) {
         if (loadingHome || (!force && popular.isNotEmpty())) return
@@ -139,6 +163,8 @@ class App(home: File, cache: File, val musicDir: File) {
             loadingHome = true
             suspend fun find(q: String) = try { NewPipeSource.search(q) } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
             popular = find("nhạc Việt thịnh hành mới nhất").take(20)
+            // lần lấy link đầu tiên phải tải mã trình phát của YouTube: làm sẵn lúc mở app để bấm xem là chạy ngay
+            if (!warmed) popular.firstOrNull()?.let { y -> warmed = true; scope.launch { val t0 = System.currentTimeMillis(); NewPipeSource.prefetch(y); Log.add("chuẩn bị sẵn YouTube xong sau ${System.currentTimeMillis() - t0} ms") } }
             val used = taste.heard.map { it.id }.toHashSet()
             val out = ArrayList<RecoSection>()
             val seeds = taste.heard.take(3).map { try { NewPipeSource.related(it) } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() } }
@@ -210,6 +236,7 @@ class App(home: File, cache: File, val musicDir: File) {
     private val order = ArrayList<Int>()
     private var listened = 0L
     private var failures = 0
+    init { com.playmusic.app.data.repository.NpNet.run { connectMs = 5_000; trace = { Log.add(it) } } }
     val player = Player({ scope.launch { ended() } }, { m -> scope.launch { failed(m) } })
 
     init {

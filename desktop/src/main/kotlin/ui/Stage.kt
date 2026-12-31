@@ -190,7 +190,7 @@ fun VideoScreen(app: App) {
     val t = app.current
     LaunchedEffect(t?.ytId) { if (t?.ytId == null && app.testVideo == null) app.closeOverlay() }
     if (t == null || t.ytId == null && app.testVideo == null) return
-    AutoHide(!app.playing) { show ->
+    AutoHide(!app.playing || app.pickingQuality) { show ->
         VideoView(app, { app.videoUrl(t) }, app.showHeight, Modifier.fillMaxSize().combinedClickable(interactionSource = null, indication = null, onDoubleClick = { app.fullscreen = !app.fullscreen }) { app.toggle() })
         if (show) {
             Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.75f), Color.Transparent))).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -200,7 +200,7 @@ fun VideoScreen(app: App) {
                 }
                 Ico(Icons.Rounded.Close, "Đóng video, nhạc vẫn phát (Esc)", tint = Color.White) { app.closeOverlay() }
             }
-            Controls(app, Modifier.align(Alignment.BottomCenter))
+            Controls(app, Modifier.align(Alignment.BottomCenter)) { QualityPicker(app) }
         }
     }
 }
@@ -219,20 +219,36 @@ private fun Controls(app: App, modifier: Modifier, extra: @Composable RowScope.(
     }
 }
 
+/** Nút chọn độ nét ngay trên màn hình video */
+@Composable
+private fun QualityPicker(app: App) = Box {
+    DisposableEffect(Unit) { onDispose { app.pickingQuality = false } }
+    TextButton({ app.pickingQuality = true }) {
+        Icon(Icons.Rounded.Tune, "Độ nét video", tint = Color.White); Spacer(Modifier.width(6.dp)); Text("${app.showHeight}p", color = Color.White)
+    }
+    DropdownMenu(app.pickingQuality, { app.pickingQuality = false }) {
+        app.videoHeights.reversed().forEach { h ->
+            DropdownMenuItem({ Text("${h}p" + if (h == app.lowered) " (tự hạ vì tải chậm)" else "") }, { app.pickingQuality = false; app.updateVideoHeight(h) },
+                trailingIcon = { if (h == app.showHeight) Icon(Icons.Rounded.Check, null) })
+        }
+    }
+}
+
 /** Khung hình video chạy theo đồng hồ của âm thanh */
 @Composable
 fun VideoView(app: App, src: () -> String, height: Int, modifier: Modifier) {
     val w = height * 16 / 9 / 2 * 2
     var frame by remember { mutableStateOf<org.jetbrains.skia.Image?>(null) }
+    var loading by remember { mutableStateOf(true) }
     val scope = rememberCoroutineScope()
     DisposableEffect(app.generation, app.current?.id, height) {
         val info = org.jetbrains.skia.ImageInfo(w, height, org.jetbrains.skia.ColorType.BGRA_8888, org.jetbrains.skia.ColorAlphaType.OPAQUE)
         var alive = true
         // tiếng đợi hình: chưa có khung đầu thì chưa chạy giờ
-        app.player.hold()
-        val v = VideoFrames(src(), app.player.positionMs, w, height, { app.player.positionMs }, { scope.launch { if (alive) { app.player.release(); app.videoFailed() } } }) { b ->
+        app.player.hold(); loading = true
+        val v = VideoFrames(src(), app.player.positionMs, w, height, { app.player.positionMs }, { scope.launch { if (alive) { loading = false; app.player.release(); app.videoFailed() } } }) { b ->
             val img = org.jetbrains.skia.Image.makeRaster(info, b, w * 4)
-            scope.launch { if (alive) { val old = frame; frame = img; old?.close(); app.player.release() } else img.close() }
+            scope.launch { if (alive) { val old = frame; frame = img; old?.close(); loading = false; app.player.release() } else img.close() }
         }
         app.videoFrames = v
         val t = app.current
@@ -254,13 +270,14 @@ fun VideoView(app: App, src: () -> String, height: Int, modifier: Modifier) {
     LaunchedEffect(app.current?.id) { frame = null }
     Box(modifier, contentAlignment = Alignment.Center) {
         val f = frame
-        if (f == null) CircularProgressIndicator(color = Color.White)
-        else Canvas(Modifier.fillMaxSize()) {
-            val s = minOf(size.width / w, size.height / height); val dw = w * s; val dh = height * s
+        if (f != null) Canvas(Modifier.fillMaxSize()) {
+            // đang đổi độ nét thì vẫn giữ khung cũ, cỡ của nó khác cỡ mới
+            val s = minOf(size.width / f.width, size.height / f.height); val dw = f.width * s; val dh = f.height * s
             drawIntoCanvas {
-                it.nativeCanvas.drawImageRect(f, org.jetbrains.skia.Rect.makeWH(w.toFloat(), height.toFloat()), org.jetbrains.skia.Rect.makeXYWH((size.width - dw) / 2, (size.height - dh) / 2, dw, dh), org.jetbrains.skia.SamplingMode.LINEAR, null, true)
+                it.nativeCanvas.drawImageRect(f, org.jetbrains.skia.Rect.makeWH(f.width.toFloat(), f.height.toFloat()), org.jetbrains.skia.Rect.makeXYWH((size.width - dw) / 2, (size.height - dh) / 2, dw, dh), org.jetbrains.skia.SamplingMode.LINEAR, null, true)
             }
         }
+        if (loading) CircularProgressIndicator(color = Color.White)
     }
 }
 

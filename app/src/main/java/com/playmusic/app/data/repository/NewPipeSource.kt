@@ -36,19 +36,42 @@ import java.util.concurrent.ConcurrentHashMap
 
 const val WEB_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0"
 
+/** Chỉnh mạng cho từng nền tảng, và nơi nhận nhật ký từng lần hỏi */
+object NpNet {
+    @Volatile var connectMs = 15_000
+    @Volatile var trace: ((String) -> Unit)? = null
+    /** máy chủ vừa nối không được: lần sau chờ ngắn hơn, vì một lần lấy link phải hỏi nhiều nơi nối tiếp nhau */
+    internal val bad = ConcurrentHashMap<String, Long>()
+}
+
 /** Kết nối mạng cho NewPipeExtractor. */
 private class NpDownloader : Downloader() {
     override fun execute(request: Request): Response {
-        val conn = URL(request.url()).openConnection() as HttpURLConnection
+        val url = URL(request.url())
+        val t0 = System.currentTimeMillis()
+        var size = 0; var code = 0
+        try { return ask(url, request).also { code = it.responseCode(); size = it.responseBody().length } }
+        catch (e: Exception) {
+            if (e is java.net.SocketTimeoutException || e is java.net.ConnectException) NpNet.bad[url.host] = System.currentTimeMillis()
+            NpNet.trace?.invoke("hỏi ${url.host}${url.path.take(60)}: ${e.javaClass.simpleName} ${e.message?.take(60)} sau ${System.currentTimeMillis() - t0} ms"); throw e
+        } finally { if (code != 0) { NpNet.bad.remove(url.host); NpNet.trace?.invoke("hỏi ${url.host}${url.path.take(60)}: $code, ${size / 1024} KB, ${System.currentTimeMillis() - t0} ms") } }
+    }
+
+    private fun ask(url: URL, request: Request): Response {
+        val conn = url.openConnection() as HttpURLConnection
+        var done = false
         try {
             conn.requestMethod = request.httpMethod()
-            conn.connectTimeout = 15_000
+            val recent = NpNet.bad[url.host]?.let { System.currentTimeMillis() - it < 600_000 } == true
+            conn.connectTimeout = if (recent) minOf(2_500, NpNet.connectMs) else NpNet.connectMs
             conn.readTimeout = 20_000
             conn.instanceFollowRedirects = true
             conn.setRequestProperty("User-Agent", WEB_UA)
             request.headers().forEach { (k, vs) ->
                 if (!k.equals("Accept-Encoding", true)) vs.forEach { conn.addRequestProperty(k, it) }
             }
+            // trang YouTube nén còn khoảng 1/5
+            conn.setRequestProperty("Accept-Encoding", "gzip")
             request.dataToSend()?.let { data ->
                 conn.doOutput = true
                 conn.outputStream.use { it.write(data) }
@@ -56,11 +79,16 @@ private class NpDownloader : Downloader() {
             val code = conn.responseCode
             if (code == 429) throw ReCaptchaException("reCaptcha Challenge requested", request.url())
             val stream = if (code >= 400) conn.errorStream else conn.inputStream
-            val body = stream?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
+            val zipped = conn.contentEncoding.equals("gzip", true)
+            val raw = stream?.use { it.readBytes() } ?: ByteArray(0)
+            // câu hỏi HEAD không có nội dung dù vẫn báo là nén
+            val body = (if (zipped && raw.isNotEmpty()) java.util.zip.GZIPInputStream(raw.inputStream()).readBytes() else raw).toString(Charsets.UTF_8)
+            done = true
             val headers = conn.headerFields.filterKeys { it != null }
             return Response(code, conn.responseMessage, headers, body, conn.url.toString())
         } finally {
-            conn.disconnect()
+            // đọc trọn vẹn thì giữ kết nối cho lần hỏi sau
+            if (!done) conn.disconnect()
         }
     }
 }
