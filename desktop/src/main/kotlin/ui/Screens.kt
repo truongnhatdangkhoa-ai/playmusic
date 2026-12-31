@@ -302,7 +302,7 @@ fun SettingsScreen(app: App, exit: () -> Unit) {
             Section("Phát nhạc") {
                 Toggle("Cân bằng âm lượng giữa các bài", "Bài thu nhỏ được nâng lên, bài quá to được hạ xuống", app.level) { app.updateLevel(it) }
                 Toggle("Tự phát bài liên quan", "Hết danh sách YouTube thì phát tiếp bài tương tự", app.autoNext) { app.updateAutoNext(it) }
-                val q = listOf(480, 720, 1080)
+                val q = app.videoHeights
                 Choice("Độ nét video", q.map { "${it}p" }, q.indexOf(app.videoHeight)) { app.updateVideoHeight(q[it]) }
             }
         }

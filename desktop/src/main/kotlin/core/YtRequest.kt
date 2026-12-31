@@ -43,7 +43,7 @@ class YtDlp(private val dir: File) {
     }
 
     /** Tải bản mới nhất, kiểm tra mã băm trước khi dùng */
-    private fun ensure() {
+    @Synchronized private fun ensure() {
         if (exe.length() > 0 && System.currentTimeMillis() - exe.lastModified() < 3L * 86_400_000) return
         try {
             val sum = String(get(base + "SHA2-256SUMS")).lines().firstOrNull { it.trim().endsWith(" " + exe.name) }?.trim()?.substringBefore(' ') ?: error("Thiếu mã băm của yt-dlp")
@@ -54,15 +54,27 @@ class YtDlp(private val dir: File) {
         } catch (e: Exception) { if (exe.length() == 0L) throw e } // chưa cập nhật được thì dùng bản cũ
     }
 
-    /** Link của luồng; maxHeight = null là chỉ lấy tiếng */
-    @Synchronized fun link(id: String, maxHeight: Int?): String {
+    private val known = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Long>>()
+    private val sound = "bestaudio[ext=m4a][protocol=https]/bestaudio[protocol=https]/best[protocol=https]"
+
+    /** Link của luồng; maxHeight = null là chỉ lấy tiếng. Lấy hình thì lấy luôn tiếng trong một lần chạy vì mỗi lần mất vài giây. */
+    fun link(id: String, maxHeight: Int?, fresh: Boolean = true): String {
+        val key = "$id/${maxHeight ?: "audio"}"
+        if (!fresh) known[key]?.takeIf { System.currentTimeMillis() - it.second < 3 * 3600_000L }?.let { return it.first }
+        val out = run(id, if (maxHeight == null) sound else video(maxHeight) + "," + sound)
+        val now = System.currentTimeMillis()
+        if (maxHeight != null) out.getOrNull(1)?.let { known["$id/audio"] = it to now }
+        known[key] = out[0] to now
+        return out[0]
+    }
+    private fun video(maxHeight: Int) = "bestvideo[ext=mp4][vcodec^=avc][height<=$maxHeight][protocol=https]/best[height<=$maxHeight][protocol=https]"
+
+    private fun run(id: String, f: String): List<String> {
         ensure()
-        val f = if (maxHeight == null) "bestaudio[ext=m4a][protocol=https]/bestaudio[protocol=https]/best[protocol=https]"
-        else "bestvideo[ext=mp4][vcodec^=avc][height<=$maxHeight][protocol=https]/best[height<=$maxHeight][protocol=https]"
         val p = ProcessBuilder(exe.path, "--no-playlist", "--no-warnings", "--cache-dir", File(dir, "cache").path, "-f", f, "-g", "https://www.youtube.com/watch?v=$id").start()
         val err = StringBuilder(); val t = Thread { try { err.append(p.errorStream.bufferedReader().readText()) } catch (_: Exception) {} }.apply { isDaemon = true; start() }
         val stop = Thread { try { if (!p.waitFor(70, TimeUnit.SECONDS)) p.destroyForcibly() } catch (_: Exception) {} }.apply { isDaemon = true; start() }
         val out = p.inputStream.bufferedReader().readText(); p.waitFor(); t.join(500); stop.interrupt()
-        return out.lines().firstOrNull { it.startsWith("http") } ?: error(err.lines().lastOrNull { it.contains("ERROR") }?.substringAfter("ERROR:")?.trim()?.take(200) ?: "Không lấy được bài từ YouTube")
+        return out.lines().filter { it.startsWith("http") }.ifEmpty { null } ?: error(err.lines().lastOrNull { it.contains("ERROR") }?.substringAfter("ERROR:")?.trim()?.take(200) ?: "Không lấy được bài từ YouTube")
     }
 }

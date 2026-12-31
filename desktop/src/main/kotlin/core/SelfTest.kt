@@ -111,7 +111,9 @@ class SelfTest(private val dir: File) {
         step("Video chạy khớp tiếng") {
             app.pause(); app.play(app.songs, 0); app.testVideo = File(dir, "clip.mp4").path; app.overlay = Overlay.VIDEO
             until("hình", 20) { (app.videoFrames?.shown ?: 0) > 20 }; val n = app.videoFrames!!.shown; val p = app.pos; delay(3000)
-            val fps = (app.videoFrames!!.shown - n) * 1000.0 / (app.pos - p); shot("video"); app.testVideo = null; app.closeOverlay(); check(fps > 8) { "chỉ $fps hình/giây" }; "%.0f hình/giây".format(fps)
+            val fps = (app.videoFrames!!.shown - n) * 1000.0 / (app.pos - p); shot("video")
+            val old = app.videoFrames; app.updateVideoHeight(480); until("đổi độ nét", 15) { app.videoFrames !== old && (app.videoFrames?.shown ?: 0) > 10 }; check(app.videoFrames!!.h == 480); app.pause(); app.pickingQuality = true; shot("video_480p"); app.pickingQuality = false; app.updateVideoHeight(720)
+            app.testVideo = null; app.closeOverlay(); check(fps > 8) { "chỉ $fps hình/giây" }; "%.0f hình/giây".format(fps)
         }
         step("Video qua mạng chậm: tiếng đợi hình") {
             val src = File(dir, "clip.mp4").readBytes()
