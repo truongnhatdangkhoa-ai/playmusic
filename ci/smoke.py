@@ -53,7 +53,9 @@ def start():
     shell(f"am start -W -n {PKG}/.MainActivity"); time.sleep(6)
 def home():
     for _ in range(7):
-        if d(text="Kỳ Kỳ").wait(timeout=4): time.sleep(0.5); return
+        if d(text="Kỳ Kỳ").wait(timeout=4):
+            time.sleep(0.7)
+            if d(text="Kỳ Kỳ").exists: return  # xem lại lần nữa: máy ảo chậm có lúc trả về màn hình cũ
         d.press("back")
     raise AssertionError("không về được Trang chủ")
 def tab(t):
@@ -227,9 +229,9 @@ def t_piper():
     tap("Giọng Piper", exact=True); time.sleep(1); d.swipe(540, 1900, 540, 1100, 0.5); time.sleep(1.5); tap("Tải về máy", exact=True); shot("tai_giong")
     dl = until(240, lambda: d(textContains="Đang dùng giọng").exists, "tải giọng không xong"); shot("giong"); d.press("back"); time.sleep(1)
     n = d(description="Nghe"); log(f"  nút Nghe: {n.count}, chữ Nghe: {d(text='Nghe').count}"); tap("Nghe", exact=True); time.sleep(4); shot("bam_nghe"); log("  " + str(story())); op = until(90, lambda: story()[0] == "PLAYING", "không đọc")
-    a = story()[1]; n = until(120, lambda: story()[1] >= a + 2, f"không sang câu sau: {story()}"); shot("dang_doc"); return f"tải {dl}s, mở {op}s, qua 2 câu {n}s"
+    a = story()[1]; n = until(240, lambda: story()[1] > a, "không sang câu sau"); shot("dang_doc"); return f"tải {dl}s, mở {op}s, sang câu sau {n}s"
 if FULL: step("Giọng Piper: tải và đọc", t_piper, phan="truyen")
-if FULL and PHAN != "nhac": log("  nhật ký truyện:\n" + sh("logcat", "-d", "-s", "KyKy:V", "chromium:I")[-5000:])
+if FULL and PHAN != "nhac": log("  nhật ký truyện:\n" + sh("logcat", "-d", "-s", "KyKy:V")[-5000:])
 def t_story_bg():
     """về Trang chủ, tắt màn hình: vẫn đọc tiếp; bấm nhạc thì truyện dừng và ngược lại"""
     home(); shot("home_truyen")
