@@ -225,7 +225,7 @@ def t_piper():
         if d(text="Giọng Piper").exists: break
         d.swipe(540, 1900, 540, 1400, 0.4); time.sleep(0.5)
     tap("Giọng Piper", exact=True); time.sleep(1); d.swipe(540, 1900, 540, 1100, 0.5); time.sleep(1.5); tap("Tải về máy", exact=True); shot("tai_giong")
-    dl = until(240, lambda: d(textContains="Đang dùng giọng").exists, "tải giọng không xong"); shot("giong"); tap("Đóng", exact=True)
+    dl = until(240, lambda: d(textContains="Đang dùng giọng").exists, "tải giọng không xong"); shot("giong"); d.press("back"); time.sleep(1)
     tap("Nghe", exact=True); op = until(120, lambda: story()[0] == "PLAYING", f"không đọc: {story()}")
     a = story()[1]; n = until(120, lambda: story()[1] >= a + 2, f"không sang câu sau: {story()}"); shot("dang_doc"); return f"tải {dl}s, mở {op}s, qua 2 câu {n}s"
 if FULL: step("Giọng Piper: tải và đọc", t_piper, phan="truyen")
@@ -237,11 +237,16 @@ def t_story_bg():
     assert b[0] == "PLAYING", b
     act = shell("dumpsys audio | grep -c 'state:started'").strip()
     tap("Phát nhạc"); until(15, lambda: d(description="Tạm dừng nhạc").exists, "nhạc không phát"); time.sleep(2); shot("home_nhac"); s1 = story(); assert s1[0] != "PLAYING", f"truyện vẫn đọc: {s1}"
-    tap("Nghe truyện"); until(60, lambda: story()[0] == "PLAYING", f"truyện không đọc lại: {story()}"); time.sleep(1); assert not d(description="Tạm dừng nhạc").exists, "nhạc vẫn phát khi đọc truyện"
+    tap("Nghe truyện"); until(60, lambda: story()[0] == "PLAYING", f"truyện không đọc lại: {story()}"); until(8, lambda: not d(description="Tạm dừng nhạc").exists, "nhạc vẫn phát khi đọc truyện")
     tap("Karaoke", exact=True); time.sleep(1); shot("thanh_phat_truyen"); home(); tap("Tạm dừng truyện"); until(10, lambda: story()[0] != "PLAYING", "không dừng"); return f"đọc tiếp khi tắt màn hình ({t}s sang câu), {act} nguồn âm thanh"
 step("Truyện đọc nền, nhường nhau với nhạc", t_story_bg, phan="truyen")
 def t_timer():
-    tab("Cài đặt"); find("Đặt hẹn giờ"); time.sleep(1); tap("Đặt hẹn giờ"); shot("bang_hen_gio"); tap("Hết chương này", exact=True); time.sleep(1); tap("Đặt hẹn giờ"); assert has("Dừng khi hết chương"); shot("hen_gio"); tap("Tắt hẹn giờ"); home()
+    tab("Cài đặt"); find("Đặt hẹn giờ"); time.sleep(1); b = d(text="Đặt hẹn giờ")
+    for k in range(3):
+        log(f"  nút hẹn giờ: {b.count} nút, {b.info['bounds']}"); b.click(); time.sleep(2); shot(f"bang_hen_gio_{k}")
+        if has("Theo thời gian", 1): break
+    log("  chữ trên màn hình: " + " | ".join(re.findall(r'text="([^"]+)"', d.dump_hierarchy()))[:700])
+    tap("Hết chương này", exact=True); time.sleep(1); tap("Đặt hẹn giờ"); assert has("Dừng khi hết chương"); shot("hen_gio"); tap("Tắt hẹn giờ"); home()
 step("Hẹn giờ hết chương", t_timer, phan="truyen")
 def t_find():
     home(); tap("Tìm kiếm", exact=True); d.send_keys("meo giu"); time.sleep(1.5); assert has("Con mèo giữ thư viện"), "tìm không ra truyện"; shot("tim"); home()

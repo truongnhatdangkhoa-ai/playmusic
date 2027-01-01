@@ -17,7 +17,7 @@ async function open() {
       state: j => { window.__st = JSON.parse(j) }, books: (j, l) => { window.__books = JSON.parse(j); window.__last = l }, ready: () => { window.__ready = true },
       toast: m => L.push('toast:' + m), home: () => L.push('home'), openBg: () => L.push('openBg'), timer: m => L.push('timer:' + m),
       call(id, m, a) { a = JSON.parse(a); const ok = v => window.__ky.done(id, true, v);
-        if (m === 'ttsSpeak') { window.__say.push(a.text); setTimeout(ok, window.__slow) } else if (m === 'ttsVoices') setTimeout(() => ok({ voices: [{ voiceURI: 'vi1', name: 'vi-vn-x', lang: 'vi-VN' }] }), 10); else if (m === 'saveOpen' || m === 'saveChunk' || m === 'saveClose') { L.push(m); setTimeout(ok, 5) } else setTimeout(ok, 5) }
+        if (m === 'ttsSpeak') { window.__say.push(a.text); setTimeout(ok, window.__slow) } else if (m === 'ttsVoices') setTimeout(() => ok({ voices: [{ voiceURI: 'vi1', name: 'vi-vn-x', lang: 'vi-VN' }] }), 10); else if (m === 'saveOpen' || m === 'saveChunk' || m === 'saveClose') { L.push(m); if (m === 'saveChunk') (window.__bak ||= []).push(a.data); setTimeout(ok, 5) } else setTimeout(ok, 5) }
     };
   });
   await p.goto('http://localhost:' + srv.address().port + '/'); await p.waitForFunction(() => window.__ready); return p;
@@ -43,9 +43,12 @@ await p.click('#kAdd2'); await p.setInputFiles('#addFile', { name: 'Kiếm khác
 await wait(p, () => window.__books?.length === 3 && __books[2].chs === 30); ok('thêm truyện từ file TXT');
 await p.evaluate(() => KY.open(__books[2].id)); await p.evaluate(() => KY.nextCh()); await p.waitForTimeout(200); await p.evaluate(() => KY.next()); await wait(p, () => __st.cur.ch === 2 && __st.cur.si === 1);
 await p.evaluate(() => KY.backup()); await wait(p, () => __log.includes('saveClose')); ok('sao lưu truyện');
+const bak = Buffer.concat((await p.evaluate(() => __bak)).map(x => Buffer.from(x, 'base64')));
 await p.close(); p = await open(); await wait(p, () => window.__last && __books.length === 3); await p.evaluate(() => KY.play());
 await wait(p, () => __st.playing && __st.cur.title === 'Kiếm khách'); assert(await p.evaluate(() => __st.cur.ch === 2 && __say[0] === 'Đây là câu hai.'), await p.evaluate(() => __say[0])); ok('mở lại app: đọc tiếp đúng câu, truyện dài');
 await p.evaluate(() => KY.lib()); await p.click('.kb:nth-child(3) [data-kmenu]'); await shot(p, 'menu'); await p.click('[data-del]'); await p.click('[data-del]'); await wait(p, () => __books.length === 2 && !__st.playing && !__st.cur); ok('xoá truyện đang nghe thì dừng');
+await p.click('#kSet'); await p.setInputFiles('#bkFile', { name: 'cu.dtbak', mimeType: 'application/octet-stream', buffer: bak }); await wait(p, () => __books.length === 3 && __last === __books[2].id);
+await p.evaluate(() => KY.play()); await wait(p, () => __st.playing && __st.cur.ch === 2 && __say.at(-1).startsWith('Đây là câu')); ok('khôi phục file .dtbak: đủ truyện, đúng chỗ đang đọc'); await p.evaluate(() => { KY.pause(); KY.lib() });
 await p.click('[data-open="meo"]'); await p.waitForTimeout(200); await p.emulateMedia({ colorScheme: 'light' }); await p.evaluate(() => KY.look({ dark: false, bg: '#fcf9ff', ink: '#17151f', mut: '#5e5c6e', card: '#f8f2ff', line: '#e0d0f0' })); await shot(p, 'sang');
 // giọng Piper: bộ tách âm của trang chạy được
 assert.deepEqual(errs, []); ok('không có lỗi trang');

@@ -182,7 +182,10 @@ label.chip{display:inline-flex;align-items:center;cursor:pointer}
 </style>
 <style>
 /* Giao diện của app Kỳ Kỳ phủ lên trang đọc truyện (mẫu 6) */
-:root{--acc:#ffc76b;--accd:light-dark(#8a5a00,#ffc76b);--hl:light-dark(#ffe9c4,#4a3a1c)}
+/* ghi màu thẳng, không dùng light-dark(): WebView cũ (trước 2024) không hiểu nên mất nền thanh nghe */
+:root{--acc:#ffc76b;--accd:#8a5a00;--hl:#ffe9c4;--deep:#0f3b46}
+:root[data-theme=light]{--bg:#fff;--ink:#14232a;--mut:#566870;--line:#e2e8ea;--card:#f3f6f7}
+:root[data-theme=dark]{--bg:#0e181c;--ink:#e6edef;--mut:#98abb2;--line:#22343a;--card:#152227;--deep:#0a2a32;--accd:#ffc76b;--hl:#4a3a1c}
 .reader.t-light,.reader.t-paper{--rhl:#ffdf9e}.reader.t-dark{--rhl:#4a3a1c}
 #lib>.hero,#updRow{display:none}
 .ktop{display:flex;align-items:center;gap:2px;padding:8px 8px 4px 4px}
@@ -1833,7 +1836,7 @@ window.KY={
   /* quay lại màn hình truyện: kéo tới câu đang đọc */
   shown(){if(readerOn())requestAnimationFrame(()=>scrollToSent(false))},
   look(v){let s=$('#kLook');if(!s){s=document.createElement('style');s.id='kLook';document.head.appendChild(s)}
-    s.textContent=`:root:not([data-theme]){color-scheme:${v.dark?'dark':'light'};--bg:${v.bg};--ink:${v.ink};--mut:${v.mut};--card:${v.card};--line:${v.line}}`;kState()},
+    s.textContent=`:root:not([data-theme]){color-scheme:${v.dark?'dark':'light'};--bg:${v.bg};--ink:${v.ink};--mut:${v.mut};--card:${v.card};--line:${v.line};${v.dark?"--deep:#0a2a32;--accd:#ffc76b;--hl:#4a3a1c":""}}`;kState()},
   timer:kTimer,
   bg(t){$('#kBg span').textContent=t},
   settings(){$('#libSet').click()},

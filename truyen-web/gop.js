@@ -83,7 +83,7 @@ window.KY={
   /* quay lại màn hình truyện: kéo tới câu đang đọc */
   shown(){if(readerOn())requestAnimationFrame(()=>scrollToSent(false))},
   look(v){let s=$('#kLook');if(!s){s=document.createElement('style');s.id='kLook';document.head.appendChild(s)}
-    s.textContent=`:root:not([data-theme]){color-scheme:${v.dark?'dark':'light'};--bg:${v.bg};--ink:${v.ink};--mut:${v.mut};--card:${v.card};--line:${v.line}}`;kState()},
+    s.textContent=`:root:not([data-theme]){color-scheme:${v.dark?'dark':'light'};--bg:${v.bg};--ink:${v.ink};--mut:${v.mut};--card:${v.card};--line:${v.line};${v.dark?"--deep:#0a2a32;--accd:#ffc76b;--hl:#4a3a1c":""}}`;kState()},
   timer:kTimer,
   bg(t){$('#kBg span').textContent=t},
   settings(){$('#libSet').click()},
