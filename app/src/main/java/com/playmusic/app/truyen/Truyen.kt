@@ -16,6 +16,7 @@ import android.os.Looper
 import android.view.View
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
+import android.util.Log
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -280,6 +281,7 @@ object Truyen {
         if (on) { starting = false; main.removeCallbacks(giveUp) }
         if (on == playing) return
         playing = on
+        Log.i("KyKy", if (on) "bắt đầu đọc" else "dừng đọc")
         if (on) {
             makeActive(true)
             takeFocus()
@@ -293,6 +295,7 @@ object Truyen {
     private var resumeAfterFocus = false
     private var focus: Any? = null
     private val onFocus = AudioManager.OnAudioFocusChangeListener { c ->
+        Log.i("KyKy", "quyền phát tiếng: $c")
         when (c) {
             AudioManager.AUDIOFOCUS_LOSS -> { pause(); dropFocus() }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> if (playing) { pause(); resumeAfterFocus = true }

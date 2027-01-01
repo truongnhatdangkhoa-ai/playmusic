@@ -355,6 +355,7 @@ fun TimerSheet(vm: PlayerVM, onDismiss: () -> Unit) {
             if (active) Text(
                 when { remaining != null -> "Còn ${formatTime(remaining!!)}"; tracksLeft != null -> "Dừng sau $tracksLeft bài nữa"; endOfChapter -> "Dừng khi hết chương"; else -> "Dừng sau bài này" },
                 color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp))
+            if (active) OutlinedButton(onClick = { SleepTimer.cancel(); onDismiss() }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) { Text("Tắt hẹn giờ") }
             // đang nghe truyện thì lựa chọn của truyện nằm trên cùng
             val chapter = @Composable {
                 Text("Theo truyện", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 16.dp, bottom = 6.dp))
@@ -390,9 +391,6 @@ fun TimerSheet(vm: PlayerVM, onDismiss: () -> Unit) {
                     Text("Nhỏ dần trong 30 giây cuối rồi mới dừng", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 }
                 Switch(checked = vm.sleepFade, onCheckedChange = { vm.updateSleepFade(it) })
-            }
-            if (active) OutlinedButton(onClick = { SleepTimer.cancel(); onDismiss() }, modifier = Modifier.fillMaxWidth().padding(top = 14.dp)) {
-                Text("Tắt hẹn giờ")
             }
             Spacer(Modifier.height(28.dp))
         }

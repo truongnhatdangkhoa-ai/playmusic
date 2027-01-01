@@ -226,9 +226,10 @@ def t_piper():
         d.swipe(540, 1900, 540, 1400, 0.4); time.sleep(0.5)
     tap("Giọng Piper", exact=True); time.sleep(1); d.swipe(540, 1900, 540, 1100, 0.5); time.sleep(1.5); tap("Tải về máy", exact=True); shot("tai_giong")
     dl = until(240, lambda: d(textContains="Đang dùng giọng").exists, "tải giọng không xong"); shot("giong"); d.press("back"); time.sleep(1)
-    tap("Nghe", exact=True); op = until(120, lambda: story()[0] == "PLAYING", f"không đọc: {story()}")
+    n = d(description="Nghe"); log(f"  nút Nghe: {n.count}, chữ Nghe: {d(text='Nghe').count}"); tap("Nghe", exact=True); time.sleep(4); shot("bam_nghe"); log("  " + str(story())); op = until(90, lambda: story()[0] == "PLAYING", "không đọc")
     a = story()[1]; n = until(120, lambda: story()[1] >= a + 2, f"không sang câu sau: {story()}"); shot("dang_doc"); return f"tải {dl}s, mở {op}s, qua 2 câu {n}s"
 if FULL: step("Giọng Piper: tải và đọc", t_piper, phan="truyen")
+if FULL and PHAN != "nhac": log("  nhật ký truyện:\n" + sh("logcat", "-d", "-s", "KyKy:V", "chromium:I")[-5000:])
 def t_story_bg():
     """về Trang chủ, tắt màn hình: vẫn đọc tiếp; bấm nhạc thì truyện dừng và ngược lại"""
     home(); shot("home_truyen")

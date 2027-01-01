@@ -12,6 +12,7 @@ import android.provider.MediaStore
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Base64
+import android.util.Log
 import android.webkit.JavascriptInterface
 import org.json.JSONArray
 import org.json.JSONObject
@@ -30,7 +31,7 @@ class TruyenBridge(private val ctx: Context, private val main: Handler) {
     @JavascriptInterface fun ready() { main.post { Truyen.onReady() } }
     @JavascriptInterface fun state(j: String) { main.post { Truyen.onState(j) } }
     @JavascriptInterface fun books(j: String, last: String) { main.post { Truyen.onBooks(j, last) } }
-    @JavascriptInterface fun toast(m: String) { main.post { Truyen.say(m) } }
+    @JavascriptInterface fun toast(m: String) { Log.i("KyKy", "trang báo: $m"); main.post { Truyen.say(m) } }
     @JavascriptInterface fun home() { main.post { BgWork.vm?.mainTab = TAB_HOME } }
     @JavascriptInterface fun openBg() { main.post { BgWork.vm?.showAmbient = true } }
     @JavascriptInterface fun timer(minutes: Int) {
@@ -52,7 +53,7 @@ class TruyenBridge(private val ctx: Context, private val main: Handler) {
     }
 
     private fun done(id: Int, v: JSONObject = JSONObject()) = Truyen.eval("__ky.done($id,true,$v)")
-    private fun fail(id: Int, e: Throwable, what: String) = Truyen.eval("__ky.done($id,false,${JSONObject.quote(what + ": " + (e.message ?: e.javaClass.simpleName))})")
+    private fun fail(id: Int, e: Throwable, what: String) { Log.w("KyKy", what, e); Truyen.eval("__ky.done($id,false,${JSONObject.quote(what + ": " + (e.message ?: e.javaClass.simpleName))})") }
 
     private val voiceExec = Executors.newSingleThreadExecutor()
     private val fileExec = Executors.newSingleThreadExecutor()
@@ -95,9 +96,11 @@ class TruyenBridge(private val ctx: Context, private val main: Handler) {
                 }
             }
             "piperOpen" -> {
+                val t0 = System.currentTimeMillis()
                 val f = voiceFile(a.getString("id"))
                 check(f.exists()) { "chưa có file giọng" }
                 engine.open(f.path, threads)
+                Log.i("KyKy", "mở giọng ${System.currentTimeMillis() - t0} ms")
             }
             "piperRun" -> {
                 val ids = a.getJSONArray("ids")
@@ -107,6 +110,7 @@ class TruyenBridge(private val ctx: Context, private val main: Handler) {
                 val b = ByteBuffer.allocate(pcm.size * 2).order(ByteOrder.LITTLE_ENDIAN)
                 b.asShortBuffer().put(pcm)
                 r.put("pcm", Base64.encodeToString(b.array(), Base64.NO_WRAP)).put("ms", System.currentTimeMillis() - t0)
+                Log.i("KyKy", "tạo tiếng ${pcm.size} mẫu, ${System.currentTimeMillis() - t0} ms")
             }
             "piperDel" -> {
                 val f = voiceFile(a.getString("id"))
