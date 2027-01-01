@@ -553,7 +553,7 @@ function renderVbox(nVi){
   if(prefs.engine==='piper'){const v=curVoice();b.className='vbox';b.innerHTML='<b>Bộ đọc: giọng Piper'+(v?' · '+esc(v.name):'')+'</b>Đổi giọng hoặc thêm giọng trong nút tuỳ chỉnh khi đang đọc truyện.';return}
   if(nVi){const v=voices.find(x=>x.voiceURI===prefs.voice);b.className='vbox';b.innerHTML='<b>Giọng đọc: '+esc(v?v.name:'tiếng Việt')+'</b>Đổi giọng và tốc độ trong nút tuỳ chỉnh khi đang đọc truyện.';return}
   b.className='vbox warn';
-  b.innerHTML='<b>Chưa thấy giọng tiếng Việt trên máy này.</b>Máy vẫn sẽ thử đọc, nhưng có thể đọc sai dấu. Cách cài giọng miễn phí:<ol><li>Android: Cài đặt → Trợ năng (hoặc Ngôn ngữ) → Chuyển văn bản thành giọng nói → Công cụ của Google → Cài đặt dữ liệu giọng nói → Tiếng Việt.</li><li>iPhone: Cài đặt → Trợ năng → Nội dung được đọc → Giọng nói → Tiếng Việt → tải giọng Linh.</li></ol>Cài xong thì tải lại trang này.';
+  b.innerHTML='<b>Chưa thấy giọng tiếng Việt trên máy này.</b>Cách nhanh nhất: bấm nút cài đặt ở trên, chọn Giọng Piper rồi tải một giọng (khoảng 61 MB). Hoặc cài giọng của Google:<ol><li> Cài đặt → Trợ năng (hoặc Ngôn ngữ) → Chuyển văn bản thành giọng nói → Công cụ của Google → Cài đặt dữ liệu giọng nói → Tiếng Việt.</li></ol>';
 }
 if(synth){loadVoices();if('onvoiceschanged' in synth)synth.onvoiceschanged=loadVoices;setTimeout(loadVoices,800);setTimeout(loadVoices,2500)}else renderVbox(0);
 function getVoice(){return voices.find(v=>v.voiceURI===prefs.voice)||voices.find(isVi)||null}

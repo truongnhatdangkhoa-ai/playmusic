@@ -5,6 +5,8 @@ import os, re, subprocess, sys, time, traceback
 import uiautomator2 as u2
 PKG = "com.playmusic.app"
 FULL = bool(os.environ.get("SHOTS_IN_LOG"))
+# PHAN = nhac | truyen: hai máy ảo chạy song song, mỗi máy một nửa; bỏ trống là chạy hết
+PHAN = os.environ.get("PHAN", "")
 os.makedirs("shots", exist_ok=True)
 rep = []; hard = []
 
@@ -30,7 +32,8 @@ def tap(t, timeout=6, exact=False):
         if sel.wait(timeout=timeout if sel is not None else 1): sel[0].click(); time.sleep(0.7); return
         timeout = 1
     raise AssertionError(f"không thấy '{t}'")
-def step(name, fn, critical=False):
+def step(name, fn, critical=False, phan="nhac"):
+    if PHAN and phan and phan != PHAN: return
     try:
         r = fn(); log(f"OK    {name}" + (f": {r}" if r else ""))
     except Exception as e:
@@ -50,8 +53,8 @@ def start():
     shell(f"am start -W -n {PKG}/.MainActivity"); time.sleep(6)
 def home():
     for _ in range(7):
-        if d(text="Kỳ Kỳ").exists and d(text="Nghe nhạc").exists: return
-        d.press("back"); time.sleep(1.2)
+        if d(text="Kỳ Kỳ").wait(timeout=4): time.sleep(0.5); return
+        d.press("back")
     raise AssertionError("không về được Trang chủ")
 def tab(t):
     """từ bất cứ đâu về Trang chủ rồi mở một phần"""
@@ -76,11 +79,11 @@ d = u2.connect(); d.implicitly_wait(5)
 def t_launch():
     start(); assert pid(), "tiến trình không còn"; assert has("Nghe nhạc", 20), "không thấy giao diện"
     shot("home"); time.sleep(12); assert pid(), "app tự đóng sau khi mở"
-step("Mở app", t_launch, True)
+step("Mở app", t_launch, True, phan="")
 def t_tabs():
     for t in ("Nghe nhạc", "Thư viện", "Truyện", "Karaoke", "YouTube", "Cài đặt", "Trang chủ"):
         tab(t); time.sleep(1.5); shot("tab_" + str(n[0])); assert pid(), t
-step("Mở các phần", t_tabs, True)
+step("Mở các phần", t_tabs, True, phan="")
 def t_play():
     tab("Thư viện"); tap("Bai Thu Mot"); time.sleep(4); a = media(); time.sleep(2); b = media()
     assert b[0] == "PLAYING", (a, b); shot("playing"); return f"{a} -> {b}"
@@ -211,21 +214,21 @@ def until(sec, f, what):
     raise AssertionError(what)
 def t_shelf():
     tab("Truyện"); assert has("Tủ truyện", 25), "trang truyện không mở"; assert has("Ngọn đèn bên bến sông", 5); shot("tu_truyen")
-    d(textContains="Ngọn đèn bên bến sông")[-1].click(); assert has("Nhạc nền", 10), "không mở được trang đọc"; time.sleep(1); shot("trang_doc")
+    d(textStartsWith="Ngọn đèn bên bến sông")[0].click(); assert has("Nhạc nền", 10), "không mở được trang đọc"; time.sleep(1); shot("trang_doc")
     tap("Nhạc nền"); assert has("Nhạc nền khi nghe truyện"); tap("Mới thêm", exact=True); time.sleep(1); shot("nhac_nen"); d.press("back"); time.sleep(1)
-step("Tủ truyện, trang đọc, chọn nhạc nền", t_shelf)
+step("Tủ truyện, trang đọc, chọn nhạc nền", t_shelf, phan="truyen")
 def t_piper():
     """tải giọng Piper thật rồi đọc bằng giọng đó"""
-    if not d(description="Tuỳ chỉnh").exists: tab("Truyện"); tap("Con mèo giữ thư viện")
+    if not d(description="Tuỳ chỉnh").exists: tab("Truyện"); d(textStartsWith="Con mèo giữ thư viện")[0].click(); time.sleep(1.5)
     tap("Tuỳ chỉnh"); time.sleep(1)
     for _ in range(12):
         if d(text="Giọng Piper").exists: break
         d.swipe(540, 1900, 540, 1400, 0.4); time.sleep(0.5)
-    tap("Giọng Piper", exact=True); time.sleep(1); tap("Tải về máy", exact=True); shot("tai_giong")
+    tap("Giọng Piper", exact=True); time.sleep(1); d.swipe(540, 1900, 540, 1100, 0.5); time.sleep(1.5); tap("Tải về máy", exact=True); shot("tai_giong")
     dl = until(240, lambda: d(textContains="Đang dùng giọng").exists, "tải giọng không xong"); shot("giong"); tap("Đóng", exact=True)
     tap("Nghe", exact=True); op = until(120, lambda: story()[0] == "PLAYING", f"không đọc: {story()}")
     a = story()[1]; n = until(120, lambda: story()[1] >= a + 2, f"không sang câu sau: {story()}"); shot("dang_doc"); return f"tải {dl}s, mở {op}s, qua 2 câu {n}s"
-if FULL: step("Giọng Piper: tải và đọc", t_piper)
+if FULL: step("Giọng Piper: tải và đọc", t_piper, phan="truyen")
 def t_story_bg():
     """về Trang chủ, tắt màn hình: vẫn đọc tiếp; bấm nhạc thì truyện dừng và ngược lại"""
     home(); shot("home_truyen")
@@ -236,13 +239,13 @@ def t_story_bg():
     tap("Phát nhạc"); until(15, lambda: d(description="Tạm dừng nhạc").exists, "nhạc không phát"); time.sleep(2); shot("home_nhac"); s1 = story(); assert s1[0] != "PLAYING", f"truyện vẫn đọc: {s1}"
     tap("Nghe truyện"); until(60, lambda: story()[0] == "PLAYING", f"truyện không đọc lại: {story()}"); time.sleep(1); assert not d(description="Tạm dừng nhạc").exists, "nhạc vẫn phát khi đọc truyện"
     tap("Karaoke", exact=True); time.sleep(1); shot("thanh_phat_truyen"); home(); tap("Tạm dừng truyện"); until(10, lambda: story()[0] != "PLAYING", "không dừng"); return f"đọc tiếp khi tắt màn hình ({t}s sang câu), {act} nguồn âm thanh"
-step("Truyện đọc nền, nhường nhau với nhạc", t_story_bg)
+step("Truyện đọc nền, nhường nhau với nhạc", t_story_bg, phan="truyen")
 def t_timer():
-    tab("Cài đặt"); find("Đặt hẹn giờ"); tap("Đặt hẹn giờ"); tap("Hết chương này", exact=True); tap("Đặt hẹn giờ"); assert has("Dừng khi hết chương"); shot("hen_gio"); tap("Tắt hẹn giờ"); home()
-step("Hẹn giờ hết chương", t_timer)
+    tab("Cài đặt"); find("Đặt hẹn giờ"); time.sleep(1); tap("Đặt hẹn giờ"); shot("bang_hen_gio"); tap("Hết chương này", exact=True); time.sleep(1); tap("Đặt hẹn giờ"); assert has("Dừng khi hết chương"); shot("hen_gio"); tap("Tắt hẹn giờ"); home()
+step("Hẹn giờ hết chương", t_timer, phan="truyen")
 def t_find():
     home(); tap("Tìm kiếm", exact=True); d.send_keys("meo giu"); time.sleep(1.5); assert has("Con mèo giữ thư viện"), "tìm không ra truyện"; shot("tim"); home()
-step("Tìm kiếm ra truyện", t_find)
+step("Tìm kiếm ra truyện", t_find, phan="truyen")
 def t_safe():
     shell(f"am force-stop {PKG}"); f = f"/data/data/{PKG}/shared_prefs/crashguard.xml"
     ver = re.search(r"versionCode=(\d+)", shell("dumpsys package " + PKG)).group(1); own = shell(f"stat -c %u:%g /data/data/{PKG}/files").strip()

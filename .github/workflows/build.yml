@@ -83,6 +83,10 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        phan: [nhac, truyen]
     steps:
       - uses: actions/checkout@v4
 
@@ -105,6 +109,7 @@ jobs:
 
       - name: Mở thử app
         env:
+          PHAN: ${{ matrix.phan }}
           SHOTS_IN_LOG: ${{ github.ref != 'refs/heads/main' && '1' || '' }}
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -119,7 +124,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: shots
+          name: shots-${{ matrix.phan }}
           path: shots
 
   # Dùng thử giao diện TV bằng phím remote trên máy ảo Android TV cũ và mới

@@ -22,6 +22,9 @@ sub('function goLib(){stop();', 'function goLib(){');
 sub("if(cur===old&&!$('#reader').hidden)goLib();", 'if(cur===old){stop();goLib()}');
 // phần của app chạy sau cùng, trong cùng khối mã nên dùng được biến của trang
 sub(',200)});loadCustom();\n}\n</script>', `,200)});const kCustom=loadCustom();\n${read('gop.js')}}\n</script>`);
+// máy chưa có giọng tiếng Việt: chỉ sang giọng Piper, bỏ phần dành cho iPhone
+sub('<li>iPhone: Cài đặt → Trợ năng → Nội dung được đọc → Giọng nói → Tiếng Việt → tải giọng Linh.</li></ol>Cài xong thì tải lại trang này.', '</ol>');
+sub('Máy vẫn sẽ thử đọc, nhưng có thể đọc sai dấu. Cách cài giọng miễn phí:<ol><li>Android:', 'Cách nhanh nhất: bấm nút cài đặt ở trên, chọn Giọng Piper rồi tải một giọng (khoảng 61 MB). Hoặc cài giọng của Google:<ol><li>');
 // chữ nói về trình duyệt
 html = html.replaceAll('Truyện chỉ lưu trên trình duyệt của máy này.', 'Truyện chỉ lưu trên máy này.');
 

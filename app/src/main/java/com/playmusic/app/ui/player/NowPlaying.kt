@@ -355,6 +355,12 @@ fun TimerSheet(vm: PlayerVM, onDismiss: () -> Unit) {
             if (active) Text(
                 when { remaining != null -> "Còn ${formatTime(remaining!!)}"; tracksLeft != null -> "Dừng sau $tracksLeft bài nữa"; endOfChapter -> "Dừng khi hết chương"; else -> "Dừng sau bài này" },
                 color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp))
+            // đang nghe truyện thì lựa chọn của truyện nằm trên cùng
+            val chapter = @Composable {
+                Text("Theo truyện", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 16.dp, bottom = 6.dp))
+                FilterChip(selected = endOfChapter, onClick = { SleepTimer.startEndOfChapter(); onDismiss() }, label = { Text("Hết chương này") })
+            }
+            if (!TvMode.on && Truyen.active) chapter()
             Text("Theo thời gian", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 16.dp, bottom = 6.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(5, 15, 30, 45, 60, 90, 120).forEach { m ->
@@ -377,10 +383,7 @@ fun TimerSheet(vm: PlayerVM, onDismiss: () -> Unit) {
                     FilterChip(selected = false, onClick = { SleepTimer.startAfterTracks(n); onDismiss() }, label = { Text("Sau $n bài") })
                 }
             }
-            if (!TvMode.on) {
-                Text("Theo truyện", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 16.dp, bottom = 6.dp))
-                FilterChip(selected = endOfChapter, onClick = { SleepTimer.startEndOfChapter(); onDismiss() }, label = { Text("Hết chương này") })
-            }
+            if (!TvMode.on && !Truyen.active) chapter()
             Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Giảm dần âm lượng", style = MaterialTheme.typography.bodyLarge)
