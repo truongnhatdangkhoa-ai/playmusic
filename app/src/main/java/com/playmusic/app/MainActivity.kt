@@ -230,6 +230,8 @@ fun AppRoot(vm: PlayerVM) {
         if (granted) vm.refreshLibrary() else launcher.launch(perms)
         vm.checkUpdate(silent = true)
     }
+    // trang đọc có nút Nghe, Trang chủ có dải YouTube nằm sát đáy: thông báo hiện ở trên để không che mất chỗ bấm
+    val noticeTop = vm.mainTab == TAB_HOME || vm.mainTab == TAB_STORY
     LaunchedEffect(vm.status) {
         vm.status?.let {
             snack.showSnackbar(it)
@@ -298,7 +300,7 @@ fun AppRoot(vm: PlayerVM) {
         } else Scaffold(
             containerColor = Color.Transparent,
             contentColor = cs.onBackground,
-            snackbarHost = { if (!covered) SnackbarHost(snack) },
+            snackbarHost = { if (!covered && !noticeTop) SnackbarHost(snack) },
             bottomBar = {
                 // Trang chủ đã có khu đang phát, trang đọc có thanh nghe riêng
                 if (vm.mainTab != TAB_HOME && !(vm.mainTab == TAB_STORY && Truyen.readerOpen))
@@ -332,7 +334,7 @@ fun AppRoot(vm: PlayerVM) {
         if (vm.showAmbient) AmbientSheet(vm) { vm.showAmbient = false }
         if (vm.carMode) Cover(!vm.showKaraoke) { CarModeScreen(vm) { vm.carMode = false } }
         if (vm.showKaraoke) Cover(true) { KaraokeScreen(vm) { vm.exitKaraoke() } }
-        if (covered || tv) SnackbarHost(snack, Modifier.align(androidx.compose.ui.Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp))
+        if (covered || tv || noticeTop) SnackbarHost(snack, Modifier.align(androidx.compose.ui.Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp))
     }
 
     vm.update?.let { info ->
