@@ -54,8 +54,9 @@ def start():
 def home():
     for _ in range(7):
         if d(text="Kỳ Kỳ").wait(timeout=4):
-            time.sleep(0.7)
-            if d(text="Kỳ Kỳ").exists: return  # xem lại lần nữa: máy ảo chậm có lúc trả về màn hình cũ
+            # máy ảo chậm có lúc trả về màn hình cũ: chờ rồi xem lại cho chắc đang ở Trang chủ
+            time.sleep(1.5)
+            if d(text="Kỳ Kỳ").exists and d(description="Cài đặt").exists: return
         d.press("back")
     raise AssertionError("không về được Trang chủ")
 def tab(t):
