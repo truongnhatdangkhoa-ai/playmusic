@@ -24,12 +24,19 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.software.leanback" android:required="false" />
 
+    <!-- tìm bộ đọc tiếng nói của máy (Android 11 trở lên) -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <application
         android:name=".PlayMusicApp"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:label="PlayMusic"
+        android:label="Kỳ Kỳ"
         android:banner="@drawable/tv_banner"
         android:largeHeap="true"
         android:requestLegacyExternalStorage="true"
@@ -60,6 +67,12 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <!-- Đọc truyện tiếp khi tắt màn hình -->
+        <service
+            android:name=".truyen.ReadingService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
         <!-- Android Auto -->
         <meta-data
             android:name="com.google.android.gms.car.application"
@@ -87,7 +100,7 @@
         <receiver
             android:name=".PlayerWidget"
             android:exported="true"
-            android:label="PlayMusic">
+            android:label="Kỳ Kỳ">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

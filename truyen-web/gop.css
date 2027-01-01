@@ -1,0 +1,33 @@
+/* Giao diện của app Kỳ Kỳ phủ lên trang đọc truyện (mẫu 6) */
+:root{--acc:#ffc76b;--accd:light-dark(#8a5a00,#ffc76b);--hl:light-dark(#ffe9c4,#4a3a1c)}
+.reader.t-light,.reader.t-paper{--rhl:#ffdf9e}.reader.t-dark{--rhl:#4a3a1c}
+#lib>.hero,#updRow{display:none}
+.ktop{display:flex;align-items:center;gap:2px;padding:8px 8px 4px 4px}
+.ktop h1{flex:1;margin:0;font:700 26px/1.2 "Be Vietnam Pro",system-ui,sans-serif}
+.khero{display:grid;grid-template-columns:104px minmax(0,1fr);gap:16px;align-items:center;margin:10px 16px 0;padding:14px;border-radius:22px;background:#0f3b46;color:#fff;cursor:pointer}
+.khero b{display:block;font:600 20px/1.25 Literata,Georgia,serif;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.khero small{display:block;color:#cfe3e7;font-size:14px;margin:6px 0 12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kgo{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 18px;border:0;border-radius:999px;background:#ffc76b;color:#2a1a00;font-weight:700}
+.kgo svg,.kbtns svg{width:20px;height:20px}
+.kc{position:relative;aspect-ratio:3/4;border-radius:12px;overflow:hidden;color:#fff;display:flex;align-items:flex-end;padding:7px}
+.kc i{position:absolute;right:-18%;top:-8%;width:72%;aspect-ratio:1;border-radius:50%;background:rgba(255,255,255,.16)}
+.kc span{position:relative;font:700 11px/1.2 Literata,Georgia,serif;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.khero .kc{width:104px}.khero .kc span{font-size:14px}
+#lib .lib{padding-block:22px 28px}
+#lib .lib h2{font:700 20px/1.3 "Be Vietnam Pro",system-ui,sans-serif;margin-bottom:8px}
+#books{display:block}
+.kb{display:flex;flex-wrap:wrap;align-items:center}
+.kbm{flex:1;display:grid;grid-template-columns:58px minmax(0,1fr);gap:14px;align-items:center;padding:8px 0;border:0;background:none;text-align:start}
+.kbm b{display:block;font:600 17px/1.3 Literata,Georgia,serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kbm small{display:block;color:var(--mut);font-size:13.5px;margin-top:2px}
+.kbm .kc{border-radius:9px;padding:5px}.kbm .kc span{font-size:8px}
+.kb .bar{margin-top:8px}
+.kmenu{flex-basis:100%;display:flex;gap:8px;padding:2px 0 10px 72px}
+.kbtns{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
+.kbtns button{display:flex;align-items:center;justify-content:center;gap:8px;min-height:52px;border:0;border-radius:16px;background:var(--card);font-weight:600;font-size:15px}
+.player .wrap{padding-top:8px}.pinfo{align-items:center;min-height:32px}
+#pwhere{flex:1}
+#kBg{display:flex;align-items:center;gap:6px;max-width:46%;min-height:32px;padding:0 12px;border:0;border-radius:999px;background:rgba(255,255,255,.14);color:#fff;font-size:13px;font-weight:600}
+#kBg svg{width:16px;height:16px;flex:none}#kBg span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* app tự báo bằng dòng nhắn chung */
+#toast{display:none!important}

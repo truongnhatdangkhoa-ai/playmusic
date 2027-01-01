@@ -1,0 +1,35 @@
+// Lấy trang đọc truyện từ kho app-doc-truyen, ghép với phần của app Kỳ Kỳ, ghi vào app/src/main/assets/truyen/.
+// Chạy: node truyen-web/dong-bo.mjs ../app-doc-truyen
+// Trang gốc đổi khác tới mức một chỗ sửa không còn khớp thì dừng và báo đúng chỗ đó.
+import fs from 'node:fs';
+import path from 'node:path';
+
+const here = path.dirname(new URL(import.meta.url).pathname);
+const src = path.resolve(process.argv[2] || '../app-doc-truyen');
+const out = path.join(here, '../app/src/main/assets/truyen');
+const read = f => fs.readFileSync(path.join(here, f), 'utf8');
+let html = fs.readFileSync(path.join(src, 'index.html'), 'utf8');
+function sub(from, to) {
+  const n = html.split(from).length - 1;
+  if (n !== 1) throw new Error(`Cần đúng 1 chỗ, thấy ${n}: ${from.slice(0, 80)}`);
+  html = html.replace(from, () => to);
+}
+
+sub('<head>', `<head>\n<script>\n${read('cau-noi.js')}</script>`);
+sub('</style>\n</head>', `</style>\n<style>\n${read('gop.css')}</style>\n</head>`);
+// về tủ truyện vẫn nghe tiếp
+sub('function goLib(){stop();', 'function goLib(){');
+sub("if(cur===old&&!$('#reader').hidden)goLib();", 'if(cur===old){stop();goLib()}');
+// phần của app chạy sau cùng, trong cùng khối mã nên dùng được biến của trang
+sub(',200)});loadCustom();\n}\n</script>', `,200)});const kCustom=loadCustom();\n${read('gop.js')}}\n</script>`);
+// chữ nói về trình duyệt
+html = html.replaceAll('Truyện chỉ lưu trên trình duyệt của máy này.', 'Truyện chỉ lưu trên máy này.');
+
+html = html.replace("['auto','Theo máy']", "['auto','Theo app']").replaceAll(' vào trình duyệt…', ' vào máy…');
+
+fs.mkdirSync(out, { recursive: true });
+fs.writeFileSync(path.join(out, 'index.html'), html);
+// không chép ort/ (20 MB): giọng Piper trong app chạy bằng onnxruntime của Android
+fs.cpSync(path.join(here, 'bia'), path.join(out, 'bia'), { recursive: true });
+for (const d of ['piper', 'pdfjs']) fs.cpSync(path.join(src, d), path.join(out, d), { recursive: true });
+console.log('Đã ghép vào', path.relative(process.cwd(), out));

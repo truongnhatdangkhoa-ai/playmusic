@@ -1,0 +1,52 @@
+// Thử trang đã ghép bằng trình duyệt, giả phần Android. Chạy: node truyen-web/thu.mjs (cần playwright)
+import { createRequire } from 'node:module';
+import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import assert from 'node:assert';
+const { chromium } = createRequire(import.meta.url)('playwright');
+const root = path.join(path.dirname(new URL(import.meta.url).pathname), '../app/src/main/assets/truyen');
+const shots = process.env.SHOTS || ''; if (shots) fs.mkdirSync(shots, { recursive: true });
+const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.png': 'image/png', '.wasm': 'application/wasm' };
+const srv = http.createServer((q, s) => { const f = path.join(root, decodeURI(q.url.split('?')[0]).replace(/\/$/, '/index.html')); if (!fs.existsSync(f)) { s.writeHead(404); return s.end() } s.writeHead(200, { 'content-type': mime[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(s) }).listen(0);
+const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 412, height: 820 }, deviceScaleFactor: 2 });
+const errs = [];
+async function open() {
+  const p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.stack));
+  await p.addInitScript(() => {
+    const L = window.__log = []; window.__st = null; window.__say = []; window.__slow = 60;
+    window.KyNative = {
+      loadKv: () => localStorage.getItem('__kv') || '{}', saveKv(k, v) { const o = JSON.parse(localStorage.getItem('__kv') || '{}'); o[k] = v; localStorage.setItem('__kv', JSON.stringify(o)) },
+      state: j => { window.__st = JSON.parse(j) }, books: (j, l) => { window.__books = JSON.parse(j); window.__last = l }, ready: () => { window.__ready = true },
+      toast: m => L.push('toast:' + m), home: () => L.push('home'), openBg: () => L.push('openBg'), timer: m => L.push('timer:' + m),
+      call(id, m, a) { a = JSON.parse(a); const ok = v => window.__ky.done(id, true, v);
+        if (m === 'ttsSpeak') { window.__say.push(a.text); setTimeout(ok, window.__slow) } else if (m === 'ttsVoices') setTimeout(() => ok({ voices: [{ voiceURI: 'vi1', name: 'vi-vn-x', lang: 'vi-VN' }] }), 10); else if (m === 'saveOpen' || m === 'saveChunk' || m === 'saveClose') { L.push(m); setTimeout(ok, 5) } else setTimeout(ok, 5) }
+    };
+  });
+  await p.goto('http://localhost:' + srv.address().port + '/'); await p.waitForFunction(() => window.__ready); return p;
+}
+const wait = (p, f, a) => p.waitForFunction(f, a, { timeout: 5000 });
+const shot = async (p, n) => { if (shots) await p.screenshot({ path: `${shots}/${n}.png` }) };
+const ok = m => console.log('OK   ' + m);
+let p = await open();
+await p.evaluate(() => KY.look({ dark: true, bg: '#101014', ink: '#ffffff', mut: '#a5a5b2', card: '#252532', line: '#33333f' }));
+await wait(p, () => window.__books?.length === 2); ok('tủ truyện báo về app');
+await p.evaluate(() => KY.play()); await wait(p, () => __st.playing && __st.cur.si >= 2); ok('bấm phát từ Trang chủ: đọc truyện đầu');
+await p.evaluate(() => { __slow = 300 }); await shot(p, 'doc');
+await p.click('#back'); const n0 = await p.evaluate(() => __say.length); await wait(p, n => __say.length > n + 1 && __st.playing && !__st.reader, n0); ok('về tủ truyện vẫn đọc tiếp');
+await p.waitForTimeout(300); await shot(p, 'tu');
+const si = await p.evaluate(() => __st.cur.si); await p.click('[data-open="den"]'); assert(await p.evaluate(s => __st.reader && __st.playing && (__st.cur.ch > 1 || __st.cur.si >= s), si)); ok('mở lại truyện đang nghe: không đọc lại từ đầu');
+await p.click('#kBg'); assert(await p.evaluate(() => __log.includes('openBg'))); ok('nút Nhạc nền');
+await p.evaluate(() => KY.bg('Yêu thích')); await p.click('#openSet'); await p.click('#timers [data-t="15"]'); assert(await p.evaluate(() => __log.at(-1) === 'timer:15')); ok('hẹn giờ báo về app'); await shot(p, 'caidat');
+assert.equal(await p.evaluate(() => KY.back()), true); assert.equal(await p.evaluate(() => KY.back()), true); assert.equal(await p.evaluate(() => KY.back()), false); ok('nút Back: đóng bảng, về tủ, ra Trang chủ');
+await p.evaluate(() => KY.pause()); const c = await p.evaluate(() => __say.length); await p.waitForTimeout(700); assert.equal(await p.evaluate(() => __say.length), c); assert.equal(await p.evaluate(() => __st.playing), false); ok('tạm dừng');
+// thêm truyện dài, mở lại app, đọc tiếp đúng chỗ
+const txt = Array.from({ length: 30 }, (_, i) => `Chương ${i + 1}: Thử ${i + 1}\nĐây là câu một của chương ${i + 1}. Đây là câu hai. Đây là câu ba.\n`).join('\n');
+await p.click('#kAdd2'); await p.setInputFiles('#addFile', { name: 'Kiếm khách.txt', mimeType: 'text/plain', buffer: Buffer.from(txt) });
+await wait(p, () => window.__books?.length === 3 && __books[2].chs === 30); ok('thêm truyện từ file TXT');
+await p.evaluate(() => KY.open(__books[2].id)); await p.evaluate(() => KY.nextCh()); await p.waitForTimeout(200); await p.evaluate(() => KY.next()); await wait(p, () => __st.cur.ch === 2 && __st.cur.si === 1);
+await p.evaluate(() => KY.backup()); await wait(p, () => __log.includes('saveClose')); ok('sao lưu truyện');
+await p.close(); p = await open(); await wait(p, () => window.__last && __books.length === 3); await p.evaluate(() => KY.play());
+await wait(p, () => __st.playing && __st.cur.title === 'Kiếm khách'); assert(await p.evaluate(() => __st.cur.ch === 2 && __say[0] === 'Đây là câu hai.'), await p.evaluate(() => __say[0])); ok('mở lại app: đọc tiếp đúng câu, truyện dài');
+await p.evaluate(() => KY.lib()); await p.click('.kb:nth-child(3) [data-kmenu]'); await shot(p, 'menu'); await p.click('[data-del]'); await p.click('[data-del]'); await wait(p, () => __books.length === 2 && !__st.playing && !__st.cur); ok('xoá truyện đang nghe thì dừng');
+await p.click('[data-open="meo"]'); await p.waitForTimeout(200); await p.emulateMedia({ colorScheme: 'light' }); await p.evaluate(() => KY.look({ dark: false, bg: '#fcf9ff', ink: '#17151f', mut: '#5e5c6e', card: '#f8f2ff', line: '#e0d0f0' })); await shot(p, 'sang');
+// giọng Piper: bộ tách âm của trang chạy được
+assert.deepEqual(errs, []); ok('không có lỗi trang');
+await b.close(); srv.close();

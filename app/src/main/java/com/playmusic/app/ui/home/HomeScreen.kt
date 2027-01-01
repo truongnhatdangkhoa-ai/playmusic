@@ -49,19 +49,23 @@ fun HomeScreen(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
     val fresh = remember(vm.library) { vm.newlyAdded(12) }
     var creating by remember { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize()) {
-        // ---- Đầu trang ----
-        item {
+        // ---- Đầu trang: TV giữ tên app, điện thoại là phần Nghe nhạc (Trang chủ nằm ở HubScreen) ----
+        if (!TvMode.on) item {
+            PmTopBar("Nghe nhạc", onBack = { vm.goBack() }) {
+                IconButton(onClick = { vm.carMode = true }) { Icon(Icons.Rounded.DirectionsCar, "Chế độ lái xe") }
+                IconButton(onClick = { vm.showSearch = true }) { Icon(Icons.Rounded.Search, "Tìm kiếm", Modifier.size(28.dp)) }
+            }
+        } else item {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Image(painterResource(com.playmusic.app.R.drawable.logo), null, Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)))
                 Spacer(Modifier.width(10.dp))
                 Text(
                     buildAnnotatedString {
-                        append("Play")
-                        withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) { append("Music") }
+                        append("Kỳ ")
+                        withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) { append("Kỳ") }
                     },
                     fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)
                 )
-                if (!TvMode.on) IconButton(onClick = { vm.carMode = true }) { Icon(Icons.Rounded.DirectionsCar, "Chế độ lái xe") }
                 IconButton(onClick = { vm.showSearch = true }) { Icon(Icons.Rounded.Search, "Tìm kiếm", Modifier.size(28.dp)) }
             }
         }
@@ -74,7 +78,7 @@ fun HomeScreen(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
         }
         if (!granted) {
             item {
-                EmptyState(Icons.Rounded.LibraryMusic, "Cần quyền đọc nhạc", "Cho phép PlayMusic đọc nhạc trên máy để bắt đầu.") {
+                EmptyState(Icons.Rounded.LibraryMusic, "Cần quyền đọc nhạc", "Cho phép Kỳ Kỳ đọc nhạc trên máy để bắt đầu.") {
                     Button(onClick = onGrant) { Text("Cấp quyền") }
                 }
             }
@@ -90,7 +94,7 @@ fun HomeScreen(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
                 onPlay = { if (most.isNotEmpty()) vm.playSmartMix() else vm.playList(vm.library, vm.library.indices.random(), true, "Thư viện") },
                 onOpen = { vm.openLibrary(1, "smart:mix") }
             ) else EmptyState(Icons.Rounded.MusicNote, "Chưa có nhạc trên máy",
-                "Tải bài từ tab YouTube hoặc chép nhạc vào máy, thư viện sẽ tự cập nhật.") {
+                "Tải bài từ phần YouTube hoặc chép nhạc vào máy, thư viện sẽ tự cập nhật.") {
                 Button(onClick = { vm.mainTab = TAB_YOUTUBE }) { Text("Mở YouTube") }
             }
         }

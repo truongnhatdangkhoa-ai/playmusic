@@ -42,7 +42,7 @@ fun YouTubeScreen(vm: PlayerVM) {
     val clip = LocalClipboardManager.current
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     Column(Modifier.fillMaxSize()) {
-        PmTopBar("YouTube")
+        PmTopBar("YouTube", onBack = if (TvMode.on) null else ({ vm.goBack() }))
         PmSearchField(
             vm.query, { vm.onQueryChange(it) }, "Tìm bài hát hoặc dán link YouTube",
             Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),

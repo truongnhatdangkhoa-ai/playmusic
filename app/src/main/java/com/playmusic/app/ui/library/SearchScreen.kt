@@ -31,6 +31,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.playmusic.app.truyen.Truyen
+import com.playmusic.app.ui.truyen.BookCover
 
 /** Tìm kiếm toàn bộ thư viện: bài hát (tên, ca sĩ, album, thư mục), playlist, và chuyển sang YouTube */
 @Composable
@@ -47,11 +49,12 @@ fun GlobalSearchScreen(vm: PlayerVM, onClose: () -> Unit) {
             vm.library.filter { s -> s.searchText.contains(p) || folders.getOrPut(s.folder) { Taste.plain(s.folder).contains(p) } }.take(100)
         }
     }
+    val stories = if (p.isEmpty() || TvMode.on) emptyList() else Truyen.books.filter { Taste.plain(it.title).contains(p) }.take(20)
     val lists = if (p.isEmpty()) emptyList() else vm.playlists.filter { Taste.plain(it.name).contains(p) }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
         Row(Modifier.padding(start = 4.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose) { Icon(Icons.Rounded.ArrowBack, "Quay lại") }
-            PmSearchField(q, { q = it }, "Tìm bài hát, ca sĩ, album, thư mục…", Modifier.weight(1f).focusRequester(focus))
+            PmSearchField(q, { q = it }, if (TvMode.on) "Tìm bài hát, ca sĩ, album, thư mục…" else "Tìm bài hát, ca sĩ, album, truyện…", Modifier.weight(1f).focusRequester(focus))
         }
         LazyColumn(Modifier.fillMaxSize()) {
             if (p.isEmpty()) {
@@ -65,6 +68,20 @@ fun GlobalSearchScreen(vm: PlayerVM, onClose: () -> Unit) {
                             PlaylistCover(vm, pl, Modifier.size(52.dp))
                             Spacer(Modifier.width(14.dp))
                             Text(pl.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+                if (stories.isNotEmpty()) {
+                    item { SectionHeader("Truyện") }
+                    items(stories, key = { "s" + it.id }) { b ->
+                        Row(Modifier.fillMaxWidth().clickable { onClose(); vm.openStory(b.id) }.padding(horizontal = 20.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            BookCover(b, Modifier.width(44.dp), 8)
+                            Spacer(Modifier.width(14.dp))
+                            Column {
+                                Text(b.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("Chương ${b.ch} / ${b.chs}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
                 }

@@ -22,6 +22,7 @@ class PlayMusicApp : Application() {
     override fun onCreate() {
         super.onCreate()
         CrashGuard.install(this)
+        com.playmusic.app.truyen.Truyen.init(this)
         Thread {
             try {
                 YoutubeDL.getInstance().init(this)

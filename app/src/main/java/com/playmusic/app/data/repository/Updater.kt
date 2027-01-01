@@ -70,7 +70,7 @@ object Updater {
         if (p.getString("upd_ver", null) == info.version && state(ctx)?.done == true) return
         p.getLong("upd_id", -1L).takeIf { it >= 0 }?.let { try { dm(ctx).remove(it) } catch (_: Exception) {} }
         val req = DownloadManager.Request(Uri.parse(info.apkUrl))
-            .setTitle("PlayMusic ${info.version}")
+            .setTitle("Kỳ Kỳ ${info.version}")
             .setDescription("Đang tải bản cập nhật")
             .setMimeType("application/vnd.android.package-archive")
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)

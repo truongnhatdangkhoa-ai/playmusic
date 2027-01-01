@@ -94,7 +94,7 @@ object BgWork {
         if (android.os.Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel("done", "Việc đã xong", NotificationManager.IMPORTANCE_DEFAULT))
         val n = NotificationCompat.Builder(ctx, "done")
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("PlayMusic")
+            .setContentTitle("Kỳ Kỳ")
             .setContentText(msg)
             .setStyle(NotificationCompat.BigTextStyle().bigText(msg))
             .setContentIntent(openApp(ctx))
@@ -156,7 +156,7 @@ class WorkService : Service() {
         val first = list.firstOrNull()
         val b = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle(if (list.size > 1) "PlayMusic: ${list.size} việc đang chạy" else first?.title ?: "PlayMusic")
+            .setContentTitle(if (list.size > 1) "Kỳ Kỳ: ${list.size} việc đang chạy" else first?.title ?: "Kỳ Kỳ")
             .setContentText(
                 if (list.size > 1) list.joinToString(" • ") { it.title }
                 else listOfNotNull(first?.stage?.ifBlank { null }, first?.progress?.let { "${(it * 100).toInt()}%" }).joinToString(" ")

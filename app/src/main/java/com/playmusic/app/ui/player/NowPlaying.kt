@@ -28,6 +28,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
+import com.playmusic.app.truyen.Truyen
+import com.playmusic.app.ui.truyen.StoryMiniPlayer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -51,6 +53,7 @@ import kotlinx.coroutines.delay
 // ===================== Thanh phát nhỏ =====================
 @Composable
 fun MiniPlayer(vm: PlayerVM, onOpen: () -> Unit) {
+    if (Truyen.active && !TvMode.on) { StoryMiniPlayer(vm); return }
     val item = vm.current ?: return
     val md = item.mediaMetadata
     val cs = MaterialTheme.colorScheme
@@ -344,12 +347,13 @@ fun TimerSheet(vm: PlayerVM, onDismiss: () -> Unit) {
     val endOfTrack by SleepTimer.endOfTrack.collectAsState()
     val tracksLeft by SleepTimer.tracksLeft.collectAsState()
     var custom by remember { mutableStateOf("") }
-    val active = remaining != null || endOfTrack || tracksLeft != null
+    val endOfChapter by SleepTimer.endOfChapter.collectAsState()
+    val active = remaining != null || endOfTrack || tracksLeft != null || endOfChapter
     PmSheet(onDismiss) {
         Column(Modifier.padding(horizontal = 24.dp).verticalScroll(rememberScrollState())) {
-            Text("Hẹn giờ tắt nhạc", style = MaterialTheme.typography.titleLarge)
+            Text(if (TvMode.on) "Hẹn giờ tắt nhạc" else "Hẹn giờ tắt nhạc và truyện", style = MaterialTheme.typography.titleLarge)
             if (active) Text(
-                when { remaining != null -> "Còn ${formatTime(remaining!!)}"; tracksLeft != null -> "Dừng sau $tracksLeft bài nữa"; else -> "Dừng sau bài này" },
+                when { remaining != null -> "Còn ${formatTime(remaining!!)}"; tracksLeft != null -> "Dừng sau $tracksLeft bài nữa"; endOfChapter -> "Dừng khi hết chương"; else -> "Dừng sau bài này" },
                 color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp))
             Text("Theo thời gian", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 16.dp, bottom = 6.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -372,6 +376,10 @@ fun TimerSheet(vm: PlayerVM, onDismiss: () -> Unit) {
                 listOf(2, 3, 5, 10).forEach { n ->
                     FilterChip(selected = false, onClick = { SleepTimer.startAfterTracks(n); onDismiss() }, label = { Text("Sau $n bài") })
                 }
+            }
+            if (!TvMode.on) {
+                Text("Theo truyện", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 16.dp, bottom = 6.dp))
+                FilterChip(selected = endOfChapter, onClick = { SleepTimer.startEndOfChapter(); onDismiss() }, label = { Text("Hết chương này") })
             }
             Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {

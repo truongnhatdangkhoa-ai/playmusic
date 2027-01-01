@@ -1,9 +1,17 @@
-# PlayMusic
+# Kỳ Kỳ (trước là PlayMusic)
 
-Trình phát nhạc cá nhân cho Android: nhạc offline trên máy và YouTube. Không quảng cáo, không tài khoản, dữ liệu lưu trên máy.
+Nghe nhạc trên máy và YouTube, hát karaoke, đọc và nghe truyện trong một app Android. Không quảng cáo, không tài khoản, dữ liệu lưu trên máy.
 
 ## Tính năng
 **Giao diện** (tím hiện đại, sáng/tối): Trang chủ, Thư viện, YouTube, Cài đặt; trình phát với đĩa than xoay và cần đọc.
+
+**Trang chủ điện thoại**: nửa trên là thứ đang nghe (đĩa than hoặc bìa truyện), nửa dưới là bốn dải Nghe nhạc, Truyện, Karaoke, YouTube. Bản TV giữ cột chọn mục như cũ và chưa có Truyện.
+
+**Truyện**
+- Tủ truyện: thêm file TXT, EPUB, PDF, MOBI, AZW3, dán chữ, hoặc tải từ Kho trên Drive
+- Đọc to bằng giọng của máy hoặc giọng Piper chạy ngay trên máy; đọc tiếp khi tắt màn hình, nút điều khiển trên màn hình khoá
+- Nhạc nền nhỏ dưới giọng đọc (mặc định tắt); nhạc và truyện tự nhường nhau; hẹn giờ và tìm kiếm chung
+- Khôi phục được file sao lưu `.dtbak` của app Đọc truyện cũ
 
 **Nhạc trên máy**
 - Thư viện 5 tab: Bài hát, Playlist, Đã tải, Yêu thích, Lịch sử; tìm kiếm, sắp xếp (tên, nghệ sĩ, thời lượng, mới thêm)
@@ -31,6 +39,13 @@ Trình phát nhạc cá nhân cho Android: nhạc offline trên máy và YouTube
 
 ## Cài đặt
 Điện thoại tải `PlayMusic.apk`, TV và box tải `PlayMusic-TV.apk` (chạy cả chip 32-bit và 64-bit, từ Android 7) ở mục Releases rồi cài. Máy tính Windows 10/11 (64-bit) tải `PlayMusic-Setup.msi`; Windows có thể cảnh báo vì bộ cài chưa có chữ ký số, bấm "Thông tin thêm" rồi "Vẫn chạy". Các bản sau cập nhật trong app (Cài đặt → Cập nhật ứng dụng).
+
+## Phần Truyện lấy từ kho app-doc-truyen
+Trang đọc truyện là `index.html` của kho `app-doc-truyen`, ghép thêm `truyen-web/` (cầu nối, giao diện) rồi chạy trong WebView. Trang gốc đổi thì ghép lại và thử:
+```
+node truyen-web/dong-bo.mjs ../app-doc-truyen
+node truyen-web/thu.mjs
+```
 
 ## Mã nguồn
 ```
