@@ -1,6 +1,7 @@
-// vật ở giữa Trang chủ của từng phong cách, khung 246x246, gốc toạ độ ở giữa. Chỗ ảnh bìa để trống, app tự đặt ảnh bìa vào.
+// vật ở giữa Trang chủ của từng phong cách, khung 246x246, gốc toạ độ ở giữa. Có bài đang phát thì app đặt ảnh bìa đè lên chỗ ArtSpot (Scenes.kt).
 const { rep, f } = require('./nen.js');
-const scene=()=>'<rect x="-120" y="-120" width="240" height="240" fill="#141118"/>';
+// ảnh bìa tạm khi chưa phát bài nào
+const scene=(x=-50,y=-50,k=1)=>`<g transform="translate(${x} ${y}) scale(${k})"><rect width="100" height="100" fill="#1f2b66"/><rect x="12" y="44" width="22" height="56" fill="#33459a"/><rect x="38" y="26" width="26" height="74" fill="#4058b8"/><rect x="68" y="50" width="22" height="50" fill="#33459a"/><g fill="#ffd36b"><rect x="18" y="54" width="5" height="6"/><rect x="44" y="36" width="5" height="6"/><rect x="53" y="52" width="5" height="6"/><rect x="74" y="60" width="5" height="6"/><rect x="45" y="70" width="5" height="6"/></g><path d="M20 10l-4 12M50 6l-4 12M82 14l-4 12M66 20l-3 9" stroke="#9fb2f2" stroke-width="1.6"/></g>`;
 const clip=(id,r)=>`<clipPath id="${id}"><circle r="${r}"/></clipPath>`;
 const vinyl=(R0,c,ring,id='v',lab=.4)=>`<circle r="${R0}" fill="${c}"/>${rep(6,i=>`<circle r="${f(R0*(.94-i*.08))}" fill="none" stroke="#fff" stroke-opacity=".13"/>`)}<defs>${clip(id,R0*lab)}</defs><g clip-path="url(#${id})">${scene(-50*R0*lab/46,-50*R0*lab/46,R0*lab/46)}</g><circle r="${R0*lab}" fill="none" stroke="${ring}" stroke-width="2"/><circle r="${R0*.04}" fill="${ring}"/>`;
 const H={

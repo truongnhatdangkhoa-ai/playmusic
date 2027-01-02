@@ -117,7 +117,7 @@ def t_backtab():
     """đang mở danh sách con trong Thư viện, bấm Back lần lượt: về Thư viện, Nghe nhạc, Trang chủ, không thoát app"""
     tab("Thư viện"); tap("Playlist", exact=True); tap("Nghe gần đây", exact=True); time.sleep(1)
     d.press("back"); time.sleep(1); assert d(text="Thư viện").exists, "Back từ danh sách con phải về Thư viện"
-    d.press("back"); time.sleep(1); assert d(text="Âm nhạc của bạn").exists, "Back từ Thư viện phải về Nghe nhạc"
+    d.press("back"); time.sleep(1); assert d(text="Âm nhạc của bạn").wait(timeout=6), "Back từ Thư viện phải về Nghe nhạc"
     d.press("back"); time.sleep(1.5); shot("back_tab")
     ok = d(text="Kỳ Kỳ").exists
     if not ok: start()
@@ -287,8 +287,9 @@ def t_styles():
     for i, (k, name) in enumerate(STYLES):
         set_style(k); home(); time.sleep(1); shot("pc_" + k + "_nha"); tab("Truyện"); assert has("Con mèo giữ thư viện", 25), k
         if i < 2: shot("pc_" + k + "_tu")
-        d(textStartsWith="Con mèo giữ thư viện")[-1].click(); assert has("Nhạc nền", 10), k; time.sleep(1.5); shot("pc_" + k + "_doc"); assert pid(), k
-        if i < 3: tab("YouTube"); time.sleep(1); shot("pc_" + k + "_yt")
+        d(textStartsWith="Con mèo giữ thư viện")[-1].click(); assert d(description="Tuỳ chỉnh").wait(timeout=10), k; time.sleep(1.5); shot("pc_" + k + "_doc"); assert pid(), k
+        tab("Nghe nhạc"); time.sleep(1); shot("pc_" + k + "_nhac")
+        if i in (1, 3, 7): tab("Thư viện"); tap("Bai Thu Mot"); time.sleep(2); home(); shot("pc_" + k + "_nha2"); d(textContains="Bai Thu Mot")[0].click(); time.sleep(2); shot("pc_" + k + "_phat")
     set_style("tim"); home(); return f"{len(STYLES)} phong cách"
 if FULL: step("Mười phong cách có hình nền", t_styles, phan="truyen")
 def t_safe():

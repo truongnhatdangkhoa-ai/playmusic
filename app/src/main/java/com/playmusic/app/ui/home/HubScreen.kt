@@ -192,7 +192,7 @@ private fun SceneHero(scene: Scene, mediaUri: android.net.Uri?, artUri: android.
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val k = maxWidth / 246f
         Image(painterResource(scene.hero), null, Modifier.fillMaxSize())
-        scene.art?.let { a ->
+        if (mediaUri != null || artUri != null) scene.art?.let { a ->
             val spin = rememberSpin(playing && a.round)
             Box(Modifier.offset(k * a.x, k * a.y).size(k * a.size).graphicsLayer { rotationZ = spin.value }) {
                 SongArt(mediaUri, artUri, Modifier.fillMaxSize(), if (a.round) k * a.size / 2 else k * 30f)
