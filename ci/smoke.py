@@ -285,7 +285,9 @@ def t_style_pick():
 step("Chọn phong cách trong Cài đặt", t_style_pick, phan="phong-cach")
 def t_styles():
     for i, (k, name) in enumerate(STYLES):
-        set_style(k); home(); time.sleep(1); shot("pc_" + k + "_nha"); tab("Truyện"); assert has("Con mèo giữ thư viện", 25), k
+        set_style(k); home(); time.sleep(1)
+        bar = "LIGHT_STATUS_BARS" in "".join(l for l in shell("dumpsys window windows").split("Window #") if f"{PKG}/" in l.splitlines()[0]); log(f"  {k}: chữ thanh trạng thái {'tối' if bar else 'sáng'}")
+        shot("pc_" + k + "_nha"); tab("Truyện"); assert has("Con mèo giữ thư viện", 25), k
         if i < 2: shot("pc_" + k + "_tu")
         d(textStartsWith="Con mèo giữ thư viện")[-1].click(); assert has("Tuỳ chỉnh", 10), k; time.sleep(1.5); shot("pc_" + k + "_doc"); assert pid(), k
         tab("Nghe nhạc"); time.sleep(1); shot("pc_" + k + "_nhac")

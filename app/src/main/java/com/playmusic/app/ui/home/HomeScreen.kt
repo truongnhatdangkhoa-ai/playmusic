@@ -180,7 +180,8 @@ private fun FeaturedCard(title: String, sub: String, cover: List<Song>, onPlay: 
     ) {
         // nền: ảnh ghép mờ dưới lớp chuyển màu tím
         CollageCover(cover, Modifier.fillMaxSize(), Icons.Rounded.AutoAwesome)
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xEE2A1747), Color(0xAA5B2FA0), Color(0x33000000)))))
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(if (AppTheme.style.scene == null) listOf(Color(0xEE2A1747), Color(0xAA5B2FA0), Color(0x33000000)) else PmPrimary.let {
+            listOf(androidx.compose.ui.graphics.lerp(it, Color.Black, 0.72f).copy(alpha = 0.95f), androidx.compose.ui.graphics.lerp(it, Color.Black, 0.5f).copy(alpha = 0.85f), androidx.compose.ui.graphics.lerp(it, Color.Black, 0.3f).copy(alpha = 0.45f)) })))
         Column(Modifier.align(Alignment.BottomStart).padding(18.dp).fillMaxWidth(0.72f)) {
             Text(title, color = Color.White, style = MaterialTheme.typography.titleLarge)
             Text(sub, color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall, maxLines = 2)

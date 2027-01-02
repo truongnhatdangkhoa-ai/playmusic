@@ -350,7 +350,7 @@ private fun SceneCard(st: AppStyle, selected: Boolean, modifier: Modifier, onCli
             if (selected) Icon(Icons.Rounded.CheckCircle, "Đang dùng", tint = sc.onAccent, modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).clip(CircleShape).background(sc.accent).size(24.dp))
         }
         Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
-            Text(st.name, color = sc.ink, fontFamily = st.head, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(st.name, color = sc.ink, fontFamily = st.head, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(st.desc, color = st.textSub, fontFamily = st.font, style = MaterialTheme.typography.labelSmall, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }

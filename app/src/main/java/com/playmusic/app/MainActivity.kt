@@ -103,8 +103,9 @@ class MainActivity : ComponentActivity() {
         ContextCompat.registerReceiver(this, pipReceiver, android.content.IntentFilter(PIP_TOGGLE), ContextCompat.RECEIVER_NOT_EXPORTED)
         handleIntent(intent)
         setContent {
+            val mode = vm.themeMode   // mở vm trước: lúc đó phong cách đã lưu mới được nạp
             val scene = AppTheme.style.scene
-            val dark = if (scene != null) !scene.light else when (vm.themeMode) {
+            val dark = if (scene != null) !scene.light else when (mode) {
                 1 -> true
                 2 -> false
                 else -> androidx.compose.foundation.isSystemInDarkTheme()
@@ -118,6 +119,12 @@ class MainActivity : ComponentActivity() {
                 val t = android.graphics.Color.TRANSPARENT
                 val style = if (dark) SystemBarStyle.dark(t) else SystemBarStyle.light(t, t)
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+                // đặt lúc cửa sổ chưa hiện thì máy có thể bỏ qua, chữ giờ và pin trắng trên nền sáng: hiện rồi đặt lại
+                kotlinx.coroutines.delay(500)
+                val bars = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+                bars.isAppearanceLightStatusBars = dark
+                androidx.compose.runtime.withFrameNanos {}
+                bars.isAppearanceLightStatusBars = !dark
             }
             // Android 12+: tự thu nhỏ khi vuốt về màn hình chính
             LaunchedEffect(vm.videoPlaying, vm.videoItem, vm.pipOn) { updatePipParams() }
