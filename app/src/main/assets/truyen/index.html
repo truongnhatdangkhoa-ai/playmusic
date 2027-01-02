@@ -1830,7 +1830,15 @@ $('#back').addEventListener('click',()=>kState());
   }
 }}
 {const o=setPS;setPS=function(m){o(P.noNat&&/^Đang dùng giọng/.test(m)?m+' Đang chạy bằng bộ đọc dự phòng, tạo tiếng chậm hơn. Lý do: '+P.natErr:m)}}
-{const o=ensurePiper;ensurePiper=async function(){const n=P.noNat;await o();if(P.noNat&&!n)renderPiper()}}
+/* trang gốc nạp giọng hai lượt chồng nhau khi bấm Nghe lúc đang nạp ngầm: hai lượt chép xen vào một file nên hỏng cả hai.
+   Ở đây mỗi lúc chỉ một lượt nạp, ai gọi thêm thì chờ chung lượt đó */
+{const o=ensurePiper;let job=null;ensurePiper=function(){
+  const v=curVoice(),id=v&&v.id;
+  if(job&&job.id===id)return job.p;
+  const prev=job?job.p.catch(()=>{}):Promise.resolve(),me={id};job=me;
+  me.p=prev.then(async()=>{const n=P.noNat;await o();if(P.noNat&&!n)renderPiper()}).finally(()=>{if(job===me)job=null});
+  return me.p;
+}}
 
 /* ---- nút Nhạc nền trên thanh nghe ---- */
 $('.pinfo').insertAdjacentHTML('beforeend',`<button id="kBg">${ic('note')}<span>Nhạc nền</span></button>`);

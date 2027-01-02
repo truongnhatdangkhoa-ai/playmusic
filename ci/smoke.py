@@ -258,13 +258,16 @@ def reopen_story():
 def t_piper_again():
     """tắt hẳn app rồi mở lại: đọc tiếp bằng bản giọng đã lưu"""
     shell(f"am force-stop {PKG}"); sh("logcat", "-c"); r = reopen_story(); o = sh("logcat", "-d", "-s", "KyKy:V"); assert "tạo tiếng" in o and "hỏng" not in o, o[-1500:]; return r
+def t_piper_copy():
+    """bấm Nghe ngay lúc giọng đang được chép vào máy"""
+    shell(f"am force-stop {PKG}"); shell(f"rm -rf /data/data/{PKG}/files/piper/*"); sh("logcat", "-c"); r = reopen_story(); o = sh("logcat", "-d", "-s", "KyKy:V"); assert "tạo tiếng" in o and "hỏng" not in o and "chép thiếu" not in o, o[-1500:]; return r
 def t_piper_backup():
     """bộ đọc của máy không chạy được: tự đọc bằng bộ dự phòng trong trang"""
     v = f"/data/data/{PKG}/files/piper"; shell(f"am force-stop {PKG}"); shell(f"rm -rf {v}/*; mkdir -p {v}/ngochuyennew.onnx; touch {v}/ngochuyennew.onnx/x"); sh("logcat", "-c")
     try: r = reopen_story()
     finally: o = sh("logcat", "-d", "-s", "KyKy:V"); log("  " + o[-1500:])
     assert "bộ đọc của máy không chạy" in o, "chưa thử được bộ dự phòng"; shot("du_phong"); return r
-if FULL: step("Giọng Piper sau khi mở lại app", t_piper_again, phan="truyen"); step("Giọng Piper bằng bộ dự phòng", t_piper_backup, phan="truyen")
+if FULL: step("Giọng Piper sau khi mở lại app", t_piper_again, phan="truyen"); step("Giọng Piper: bấm Nghe khi đang chép giọng", t_piper_copy, phan="truyen"); step("Giọng Piper bằng bộ dự phòng", t_piper_backup, phan="truyen")
 def t_find():
     home(); tap("Tìm kiếm", exact=True); d.send_keys("meo giu"); time.sleep(1.5); assert has("Con mèo giữ thư viện"), "tìm không ra truyện"; shot("tim"); home()
 step("Tìm kiếm ra truyện", t_find, phan="truyen")

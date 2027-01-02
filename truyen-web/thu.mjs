@@ -17,7 +17,13 @@ async function open() {
       state: j => { window.__st = JSON.parse(j) }, books: (j, l) => { window.__books = JSON.parse(j); window.__last = l }, ready: () => { window.__ready = true },
       toast: m => L.push('toast:' + m), log: m => L.push('log:' + m), home: () => L.push('home'), openBg: () => L.push('openBg'), timer: m => L.push('timer:' + m),
       call(id, m, a) { a = JSON.parse(a); const ok = v => window.__ky.done(id, true, v);
-        if (m.startsWith('piper')) { L.push(m); const bad = (localStorage.getItem('__hong') || '').split(',').includes(m); return setTimeout(() => window.__ky.done(id, !bad, bad ? 'thử hỏng' : m === 'piperInfo' ? { size: 0 } : {}), 5) } if (m === 'ttsSpeak') { window.__say.push(a.text); setTimeout(ok, window.__slow) } else if (m === 'ttsVoices') setTimeout(() => ok({ voices: [{ voiceURI: 'vi1', name: 'vi-vn-x', lang: 'vi-VN' }] }), 10); else if (m === 'saveOpen' || m === 'saveChunk' || m === 'saveClose') { L.push(m); if (m === 'saveChunk') (window.__bak ||= []).push(a.data); setTimeout(ok, 5) } else setTimeout(ok, 5) }
+        if (m.startsWith('piper')) { L.push(m); const F = window.__f ||= { size: 0, part: 0 };
+          if (!localStorage.getItem('__hong')) return setTimeout(() => { const no = e => window.__ky.done(id, false, e);
+            if (m === 'piperInfo') return ok({ size: F.size });
+            if (m === 'piperPut') { const n = atob(a.data).length; F.part = a.first ? n : F.part + n; if (a.last) { if (F.part !== a.size) return no('chép thiếu (' + F.part + '/' + a.size + ')'); F.size = F.part } return ok({}) }
+            if (m === 'piperDel') F.size = 0;
+            if (m === 'piperOpen' && !F.size) return no('chưa có file giọng');
+            if (m === 'piperRun') return ok({ pcm: btoa('\0'.repeat(22050)) }); ok({}) }, 15); const bad = (localStorage.getItem('__hong') || '').split(',').includes(m); return setTimeout(() => window.__ky.done(id, !bad, bad ? 'thử hỏng' : m === 'piperInfo' ? { size: 0 } : {}), 5) } if (m === 'ttsSpeak') { window.__say.push(a.text); setTimeout(ok, window.__slow) } else if (m === 'ttsVoices') setTimeout(() => ok({ voices: [{ voiceURI: 'vi1', name: 'vi-vn-x', lang: 'vi-VN' }] }), 10); else if (m === 'saveOpen' || m === 'saveChunk' || m === 'saveClose') { L.push(m); if (m === 'saveChunk') (window.__bak ||= []).push(a.data); setTimeout(ok, 5) } else setTimeout(ok, 5) }
     };
   });
   await p.goto('http://localhost:' + srv.address().port + '/'); await p.waitForFunction(() => window.__ready); return p;
@@ -56,6 +62,10 @@ if (fs.existsSync(voice)) {
   await ctx.route('https://huggingface.co/**', r => r.fulfill({ path: r.request().url().endsWith('.json') ? voice + '.json' : voice, headers: { 'access-control-allow-origin': '*' } }));
   await p.click('#openSet'); await p.click('[data-en="piper"]'); await p.click('.prow .on[data-pdl="ngochuyennew"]');
   await p.waitForFunction(() => /Đang dùng giọng/.test(document.querySelector('#pStatus').textContent), null, { timeout: 30000 });
+  // mở app, mở truyện rồi bấm Nghe ngay khi giọng đang được chép vào máy: chỉ chép một lần, không hỏng
+  await p.close(); p = await open(); await p.evaluate(() => KY.open('den')); await p.waitForTimeout(300); await p.click('#play'); await p.waitForTimeout(700); await p.evaluate(() => { KY.pause(); KY.play() });
+  const s1 = await p.evaluate(() => __st.cur.ch * 1000 + __st.cur.si); await p.waitForFunction(s => __st.playing && __st.cur.ch * 1000 + __st.cur.si > s, s1, { timeout: 30000 });
+  assert.deepEqual(await p.evaluate(() => [__log.filter(x => x === 'piperOpen').length, __log.filter(x => x.startsWith('log:'))]), [1, []]); ok('giọng Piper: bấm Nghe khi đang chép giọng vẫn đọc bằng bộ đọc của máy');
   for (const bad of ['piperOpen', 'piperRun', 'piperPut']) {
     await p.evaluate(x => localStorage.setItem('__hong', x), bad); await p.close(); p = await open();
     await p.evaluate(() => KY.open('meo')); await p.waitForTimeout(bad === 'piperPut' ? 0 : 1500); await p.click('#play');
