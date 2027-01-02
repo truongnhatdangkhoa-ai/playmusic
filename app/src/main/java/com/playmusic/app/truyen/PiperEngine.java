@@ -17,6 +17,7 @@ public class PiperEngine {
     private OrtSession sess;
     private String openPath;
     private boolean hasSid;
+    private boolean plain;
 
     public synchronized void open(String path, int threads) throws Exception {
         if (sess != null && path.equals(openPath)) return;
@@ -38,21 +39,50 @@ public class PiperEngine {
             }
         }
         if (sess == null) {
-            OrtSession.SessionOptions o = new OrtSession.SessionOptions();
-            o.setIntraOpNumThreads(Math.max(1, threads));
-            o.setInterOpNumThreads(1);
-            o.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);
             java.io.File tmp = new java.io.File(path + ".opt.tmp");
             tmp.delete();
-            if (!new java.io.File(path + ".noopt").exists()) {
-                try { o.setOptimizedModelFilePath(tmp.getPath()); } catch (Throwable ignored) {}
+            boolean save = !new java.io.File(path + ".noopt").exists();
+            try {
+                sess = env.createSession(path, options(threads, OrtSession.SessionOptions.OptLevel.ALL_OPT, save ? tmp.getPath() : null));
+                if (tmp.exists() && tmp.length() > 0) { opt.delete(); if (!tmp.renameTo(opt)) tmp.delete(); }
+                else tmp.delete();
+            } catch (Throwable e) {
+                // có máy không chịu bước tối ưu hoặc lưu bản tối ưu: mở theo cách đơn giản nhất
+                android.util.Log.w("KyKy", "mở giọng kiểu thường không được, thử kiểu đơn giản", e);
+                tmp.delete();
+                openPlain(path);
             }
-            sess = env.createSession(path, o);
-            if (tmp.exists() && tmp.length() > 0) { opt.delete(); if (!tmp.renameTo(opt)) tmp.delete(); }
-            else tmp.delete();
         }
         hasSid = sess.getInputNames().contains("sid");
         openPath = path;
+    }
+
+    private static OrtSession.SessionOptions options(int threads, OrtSession.SessionOptions.OptLevel level, String saveTo) throws Exception {
+        OrtSession.SessionOptions o = new OrtSession.SessionOptions();
+        o.setIntraOpNumThreads(Math.max(1, threads));
+        o.setInterOpNumThreads(1);
+        o.setOptimizationLevel(level);
+        if (saveTo != null) o.setOptimizedModelFilePath(saveTo);
+        return o;
+    }
+
+    /** Cách mở ít đòi hỏi nhất: không tối ưu theo máy, không lưu bản tối ưu. Nhớ lại để lần sau khỏi thử kiểu kia. */
+    private void openPlain(String path) throws Exception {
+        sess = env.createSession(path, options(2, OrtSession.SessionOptions.OptLevel.BASIC_OPT, null));
+        new java.io.File(path + ".opt").delete();
+        try { new java.io.File(path + ".noopt").createNewFile(); } catch (Throwable ignored) {}
+        plain = true;
+    }
+
+    /** Đang mở mà tạo tiếng bị lỗi: mở lại theo cách đơn giản. Trả về false nếu đã là cách đó rồi. */
+    public synchronized boolean reopenPlain() throws Exception {
+        if (plain || openPath == null) return false;
+        String path = openPath;
+        close();
+        openPlain(path);
+        openPath = path;
+        hasSid = sess.getInputNames().contains("sid");
+        return true;
     }
 
     public synchronized boolean isOpen(String path) {
@@ -68,6 +98,7 @@ public class PiperEngine {
             try { sess.close(); } catch (Exception ignored) {}
         }
         sess = null;
+        plain = false;
         openPath = null;
     }
 

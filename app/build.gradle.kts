@@ -92,7 +92,7 @@ dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.0.4")
 
     // Tách giọng karaoke bằng mô hình Spleeter chạy trên máy
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
     // giải nén gói mô hình .tar.bz2 tải từ bản phát hành chính thức của sherpa-onnx
     // giữ 1.20: bản mới hơn gọi hàm không có trên Android 7 (TV và box cũ)
     implementation("org.apache.commons:commons-compress") { version { strictly("1.20") } }

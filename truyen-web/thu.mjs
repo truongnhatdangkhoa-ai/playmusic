@@ -1,12 +1,12 @@
 // Thử trang đã ghép bằng trình duyệt, giả phần Android. Chạy: node truyen-web/thu.mjs (cần playwright)
 import { createRequire } from 'node:module';
-import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import assert from 'node:assert';
+import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import assert from 'node:assert';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const root = path.join(path.dirname(new URL(import.meta.url).pathname), '../app/src/main/assets/truyen');
 const shots = process.env.SHOTS || ''; if (shots) fs.mkdirSync(shots, { recursive: true });
 const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.png': 'image/png', '.wasm': 'application/wasm' };
 const srv = http.createServer((q, s) => { const f = path.join(root, decodeURI(q.url.split('?')[0]).replace(/\/$/, '/index.html')); if (!fs.existsSync(f)) { s.writeHead(404); return s.end() } s.writeHead(200, { 'content-type': mime[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(s) }).listen(0);
-const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 412, height: 820 }, deviceScaleFactor: 2 });
+const b = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'truyen-')), { viewport: { width: 412, height: 820 }, deviceScaleFactor: 2 }); const ctx = b;  // lưu đĩa như WebView thật
 const errs = [];
 async function open() {
   const p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.stack));
@@ -15,9 +15,9 @@ async function open() {
     window.KyNative = {
       loadKv: () => localStorage.getItem('__kv') || '{}', saveKv(k, v) { const o = JSON.parse(localStorage.getItem('__kv') || '{}'); o[k] = v; localStorage.setItem('__kv', JSON.stringify(o)) },
       state: j => { window.__st = JSON.parse(j) }, books: (j, l) => { window.__books = JSON.parse(j); window.__last = l }, ready: () => { window.__ready = true },
-      toast: m => L.push('toast:' + m), home: () => L.push('home'), openBg: () => L.push('openBg'), timer: m => L.push('timer:' + m),
+      toast: m => L.push('toast:' + m), log: m => L.push('log:' + m), home: () => L.push('home'), openBg: () => L.push('openBg'), timer: m => L.push('timer:' + m),
       call(id, m, a) { a = JSON.parse(a); const ok = v => window.__ky.done(id, true, v);
-        if (m === 'ttsSpeak') { window.__say.push(a.text); setTimeout(ok, window.__slow) } else if (m === 'ttsVoices') setTimeout(() => ok({ voices: [{ voiceURI: 'vi1', name: 'vi-vn-x', lang: 'vi-VN' }] }), 10); else if (m === 'saveOpen' || m === 'saveChunk' || m === 'saveClose') { L.push(m); if (m === 'saveChunk') (window.__bak ||= []).push(a.data); setTimeout(ok, 5) } else setTimeout(ok, 5) }
+        if (m.startsWith('piper')) { L.push(m); const bad = (localStorage.getItem('__hong') || '').split(',').includes(m); return setTimeout(() => window.__ky.done(id, !bad, bad ? 'thử hỏng' : m === 'piperInfo' ? { size: 0 } : {}), 5) } if (m === 'ttsSpeak') { window.__say.push(a.text); setTimeout(ok, window.__slow) } else if (m === 'ttsVoices') setTimeout(() => ok({ voices: [{ voiceURI: 'vi1', name: 'vi-vn-x', lang: 'vi-VN' }] }), 10); else if (m === 'saveOpen' || m === 'saveChunk' || m === 'saveClose') { L.push(m); if (m === 'saveChunk') (window.__bak ||= []).push(a.data); setTimeout(ok, 5) } else setTimeout(ok, 5) }
     };
   });
   await p.goto('http://localhost:' + srv.address().port + '/'); await p.waitForFunction(() => window.__ready); return p;
@@ -50,6 +50,21 @@ await p.evaluate(() => KY.lib()); await p.click('.kb:nth-child(3) [data-kmenu]')
 await p.click('#kSet'); await p.setInputFiles('#bkFile', { name: 'cu.dtbak', mimeType: 'application/octet-stream', buffer: bak }); await wait(p, () => __books.length === 3 && __last === __books[2].id);
 await p.evaluate(() => KY.play()); await wait(p, () => __st.playing && __st.cur.ch === 2 && __say.at(-1).startsWith('Đây là câu')); ok('khôi phục file .dtbak: đủ truyện, đúng chỗ đang đọc'); await p.evaluate(() => { KY.pause(); KY.lib() });
 await p.click('[data-open="meo"]'); await p.waitForTimeout(200); await p.emulateMedia({ colorScheme: 'light' }); await p.evaluate(() => KY.look({ dark: false, bg: '#fcf9ff', ink: '#17151f', mut: '#5e5c6e', card: '#f8f2ff', line: '#e0d0f0' })); await shot(p, 'sang');
-// giọng Piper: bộ tách âm của trang chạy được
+// giọng Piper: bộ đọc của máy hỏng lúc mở, hoặc hỏng lúc tạo tiếng, thì tự đọc bằng bộ dự phòng trong trang
+const voice = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../app-doc-truyen/voices/ngochuyennew.onnx');
+if (fs.existsSync(voice)) {
+  await ctx.route('https://huggingface.co/**', r => r.fulfill({ path: r.request().url().endsWith('.json') ? voice + '.json' : voice, headers: { 'access-control-allow-origin': '*' } }));
+  await p.click('#openSet'); await p.click('[data-en="piper"]'); await p.click('.prow .on[data-pdl="ngochuyennew"]');
+  await p.waitForFunction(() => /Đang dùng giọng/.test(document.querySelector('#pStatus').textContent), null, { timeout: 30000 });
+  for (const bad of ['piperOpen', 'piperRun', 'piperPut']) {
+    await p.evaluate(x => localStorage.setItem('__hong', x), bad); await p.close(); p = await open();
+    await p.evaluate(() => KY.open('meo')); await p.waitForTimeout(bad === 'piperPut' ? 0 : 1500); await p.click('#play');
+    const t0 = Date.now(), s0 = await p.evaluate(() => __st.cur.ch * 1000 + __st.cur.si); await p.waitForFunction(s => __st.playing && __st.cur.ch * 1000 + __st.cur.si > s, s0, { timeout: 60000 }).catch(async e => { console.log(await p.evaluate(() => JSON.stringify([__log, __st]))); throw e });
+    assert(!(await p.evaluate(() => __log.some(x => x.startsWith('toast:Không')))));
+    await p.evaluate(() => KY.pause()); await p.click('#openSet'); const t = await p.textContent('#pStatus'); assert(/dự phòng/.test(t), t); await shot(p, 'du-phong');
+    ok(`giọng Piper khi ${bad} hỏng: vẫn đọc, sang câu sau ${Math.round((Date.now() - t0) / 1000)}s`);
+  }
+  console.log('     ' + await p.textContent('#pStatus'));
+}
 assert.deepEqual(errs, []); ok('không có lỗi trang');
 await b.close(); srv.close();

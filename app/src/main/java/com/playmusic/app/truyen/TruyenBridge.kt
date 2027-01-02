@@ -32,6 +32,7 @@ class TruyenBridge(private val ctx: Context, private val main: Handler) {
     @JavascriptInterface fun state(j: String) { main.post { Truyen.onState(j) } }
     @JavascriptInterface fun books(j: String, last: String) { main.post { Truyen.onBooks(j, last) } }
     @JavascriptInterface fun toast(m: String) { Log.i("KyKy", "trang báo: $m"); main.post { Truyen.say(m) } }
+    @JavascriptInterface fun log(m: String) { Log.w("KyKy", "trang: $m") }
     @JavascriptInterface fun home() { main.post { BgWork.vm?.mainTab = TAB_HOME } }
     @JavascriptInterface fun openBg() { main.post { BgWork.vm?.showAmbient = true } }
     @JavascriptInterface fun timer(minutes: Int) {
@@ -105,8 +106,13 @@ class TruyenBridge(private val ctx: Context, private val main: Handler) {
             "piperRun" -> {
                 val ids = a.getJSONArray("ids")
                 val t0 = System.currentTimeMillis()
-                val pcm = engine.run(LongArray(ids.length()) { ids.getLong(it) },
-                    a.optDouble("ns", 0.667).toFloat(), a.optDouble("ls", 1.0).toFloat(), a.optDouble("nw", 0.8).toFloat(), 0)
+                val seq = LongArray(ids.length()) { ids.getLong(it) }
+                fun gen() = engine.run(seq, a.optDouble("ns", 0.667).toFloat(), a.optDouble("ls", 1.0).toFloat(), a.optDouble("nw", 0.8).toFloat(), 0)
+                val pcm = try { gen() } catch (e: Throwable) {
+                    Log.w("KyKy", "tạo tiếng bị lỗi, mở lại giọng kiểu đơn giản", e)
+                    if (!engine.reopenPlain()) throw e
+                    gen()
+                }
                 val b = ByteBuffer.allocate(pcm.size * 2).order(ByteOrder.LITTLE_ENDIAN)
                 b.asShortBuffer().put(pcm)
                 r.put("pcm", Base64.encodeToString(b.array(), Base64.NO_WRAP)).put("ms", System.currentTimeMillis() - t0)

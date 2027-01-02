@@ -32,7 +32,7 @@ html = html.replace("['auto','Theo máy']", "['auto','Theo app']").replaceAll(' 
 
 fs.mkdirSync(out, { recursive: true });
 fs.writeFileSync(path.join(out, 'index.html'), html);
-// không chép ort/ (20 MB): giọng Piper trong app chạy bằng onnxruntime của Android
+// ort/: bộ đọc dự phòng chạy trong trang, dùng khi onnxruntime của Android không chạy được trên máy đó
 fs.cpSync(path.join(here, 'bia'), path.join(out, 'bia'), { recursive: true });
-for (const d of ['piper', 'pdfjs']) fs.cpSync(path.join(src, d), path.join(out, d), { recursive: true });
+for (const d of ['piper', 'pdfjs', 'ort']) fs.cpSync(path.join(src, d), path.join(out, d), { recursive: true });
 console.log('Đã ghép vào', path.relative(process.cwd(), out));

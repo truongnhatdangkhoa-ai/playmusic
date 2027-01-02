@@ -1811,6 +1811,27 @@ $('#books').addEventListener('click',e=>{const b=e.target.closest('[data-kmenu]'
 {const o=scrollToSent;scrollToSent=function(x){if(readerOn())o(x)}}
 $('#back').addEventListener('click',()=>kState());
 
+/* ---- giọng Piper: bộ đọc của máy hỏng thì chép lại giọng rồi thử tiếp, vẫn hỏng thì tự sang bộ đọc dự phòng trong trang ---- */
+{const o=natOpen;natOpen=async function(v,blob){
+  try{return await o(v,blob)}catch(e){
+    K.log('mở giọng hỏng, chép lại: '+(e&&e.message||e));
+    /* chỉ chép lại khi file giọng gốc còn đọc được, kẻo xoá mất bản duy nhất */
+    try{await blob.slice(0,1024).arrayBuffer();await blob.slice(-1024).arrayBuffer()}catch(x){throw new Error('file giọng trên máy bị hỏng, hãy xoá giọng rồi tải lại')}
+    await NAT.piperDel({id:v.id});
+    try{return await o(v,blob)}catch(e2){K.log('bộ đọc của máy không chạy: '+(e2&&e2.message||e2));throw e2}
+  }
+}}
+{const o=pSynth1;pSynth1=async function(text){
+  const nat=P.nat;
+  try{return await o(text)}catch(e){
+    if(!nat||!P.noNat)throw e;                            /* không phải lỗi của bộ đọc của máy */
+    P.natErr=String(e&&e.message||e).replace(/\. Bấm Nghe lại.*$/,'');K.log('tạo tiếng hỏng, sang dự phòng: '+P.natErr);
+    await ensurePiper();renderPiper();return o(text);
+  }
+}}
+{const o=setPS;setPS=function(m){o(P.noNat&&/^Đang dùng giọng/.test(m)?m+' Đang chạy bằng bộ đọc dự phòng, tạo tiếng chậm hơn. Lý do: '+P.natErr:m)}}
+{const o=ensurePiper;ensurePiper=async function(){const n=P.noNat;await o();if(P.noNat&&!n)renderPiper()}}
+
 /* ---- nút Nhạc nền trên thanh nghe ---- */
 $('.pinfo').insertAdjacentHTML('beforeend',`<button id="kBg">${ic('note')}<span>Nhạc nền</span></button>`);
 $('#kBg').onclick=()=>K.openBg();
