@@ -5,7 +5,7 @@ import os, re, subprocess, sys, time, traceback
 import uiautomator2 as u2
 PKG = "com.playmusic.app"
 FULL = bool(os.environ.get("SHOTS_IN_LOG"))
-# PHAN = nhac | truyen: hai máy ảo chạy song song, mỗi máy một nửa; bỏ trống là chạy hết
+# PHAN = nhac | truyen | phong-cach: ba máy ảo chạy song song, mỗi máy một phần; bỏ trống là chạy hết
 PHAN = os.environ.get("PHAN", "")
 os.makedirs("shots", exist_ok=True)
 rep = []; hard = []
@@ -282,16 +282,16 @@ def t_style_pick():
     """chọn phong cách trong Cài đặt: đổi ngay, mở lại app vẫn giữ"""
     assert len(STYLES) == 10, STYLES; tab("Cài đặt"); find("Mây hồng dễ thương"); shot("chon_phong_cach"); tap("Mây hồng dễ thương", exact=True); time.sleep(1.5); shot("chon_may")
     f = f"/data/data/{PKG}/shared_prefs/playmusic.xml"; assert '"style">may<' in shell(f"cat {f}"), "chưa lưu"; home()
-step("Chọn phong cách trong Cài đặt", t_style_pick, phan="truyen")
+step("Chọn phong cách trong Cài đặt", t_style_pick, phan="phong-cach")
 def t_styles():
     for i, (k, name) in enumerate(STYLES):
         set_style(k); home(); time.sleep(1); shot("pc_" + k + "_nha"); tab("Truyện"); assert has("Con mèo giữ thư viện", 25), k
         if i < 2: shot("pc_" + k + "_tu")
-        d(textStartsWith="Con mèo giữ thư viện")[-1].click(); assert d(description="Tuỳ chỉnh").wait(timeout=10), k; time.sleep(1.5); shot("pc_" + k + "_doc"); assert pid(), k
+        d(textStartsWith="Con mèo giữ thư viện")[-1].click(); assert has("Tuỳ chỉnh", 10), k; time.sleep(1.5); shot("pc_" + k + "_doc"); assert pid(), k
         tab("Nghe nhạc"); time.sleep(1); shot("pc_" + k + "_nhac")
         if i in (1, 3, 7): tab("Thư viện"); tap("Bai Thu Mot"); time.sleep(2); home(); shot("pc_" + k + "_nha2"); d(textContains="Bai Thu Mot")[0].click(); time.sleep(2); shot("pc_" + k + "_phat")
     set_style("tim"); home(); return f"{len(STYLES)} phong cách"
-if FULL: step("Mười phong cách có hình nền", t_styles, phan="truyen")
+if FULL: step("Mười phong cách có hình nền", t_styles, phan="phong-cach")
 def t_safe():
     shell(f"am force-stop {PKG}"); f = f"/data/data/{PKG}/shared_prefs/crashguard.xml"
     ver = re.search(r"versionCode=(\d+)", shell("dumpsys package " + PKG)).group(1); own = shell(f"stat -c %u:%g /data/data/{PKG}/files").strip()

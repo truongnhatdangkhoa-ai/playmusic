@@ -86,7 +86,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        phan: [nhac, truyen]
+        phan: [nhac, truyen, phong-cach]
     steps:
       - uses: actions/checkout@v4
 
