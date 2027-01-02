@@ -5,7 +5,7 @@ Nghe nhạc trên máy và YouTube, hát karaoke, đọc và nghe truyện trong
 ## Tính năng
 **Giao diện** (tím hiện đại, sáng/tối): Trang chủ, Thư viện, YouTube, Cài đặt; trình phát với đĩa than xoay và cần đọc.
 
-**Trang chủ điện thoại**: nửa trên là thứ đang nghe (đĩa than hoặc bìa truyện), nửa dưới là bốn dải Nghe nhạc, Truyện, Karaoke, YouTube. Bản TV giữ cột chọn mục như cũ và chưa có Truyện.
+**Trang chủ điện thoại**: nửa trên là thứ đang nghe (đĩa than hoặc bìa truyện), nửa dưới là bốn dải Nghe nhạc, Karaoke, YouTube, Truyện. Bản TV giữ cột chọn mục như cũ và chưa có Truyện.
 
 **Truyện**
 - Tủ truyện: thêm file TXT, EPUB, PDF, MOBI, AZW3, dán chữ, hoặc tải từ Kho trên Drive

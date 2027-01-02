@@ -230,7 +230,7 @@ fun AppRoot(vm: PlayerVM) {
         if (granted) vm.refreshLibrary() else launcher.launch(perms)
         vm.checkUpdate(silent = true)
     }
-    // trang đọc có nút Nghe, Trang chủ có dải YouTube nằm sát đáy: thông báo hiện ở trên để không che mất chỗ bấm
+    // trang đọc có nút Nghe, Trang chủ có dải cuối nằm sát đáy: thông báo hiện ở trên để không che mất chỗ bấm
     val noticeTop = vm.mainTab == TAB_HOME || vm.mainTab == TAB_STORY
     LaunchedEffect(vm.status) {
         vm.status?.let {

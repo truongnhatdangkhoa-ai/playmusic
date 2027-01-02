@@ -40,7 +40,7 @@ import androidx.compose.ui.unit.sp
 
 /**
  * Trang chủ của điện thoại: nửa trên là thứ đang nghe (đĩa than hoặc bìa truyện), nửa dưới là bốn dải
- * Nghe nhạc, Truyện, Karaoke, YouTube. Bấm phát trên dải nào thì nửa trên đổi theo dải đó.
+ * Nghe nhạc, Karaoke, YouTube, Truyện. Bấm phát trên dải nào thì nửa trên đổi theo dải đó.
  */
 @Composable
 fun HubScreen(vm: PlayerVM, onOpenNow: () -> Unit) {
@@ -133,10 +133,6 @@ private fun Strips(vm: PlayerVM, story: Boolean) {
         }
         Box(Modifier.align(Alignment.CenterEnd).padding(end = 16.dp)) { MusicPlayButton(vm, 48) }
     }
-    Strip("Truyện", book?.title ?: "Đọc và nghe truyện", StoryDeep, Color.White, Color(0xFFCFE3E7), { vm.openStory() }) {
-        if (book != null) BookCover(book, Modifier.align(Alignment.CenterEnd).padding(end = 40.dp).requiredHeight(104.dp), 11, 8)
-        Box(Modifier.align(Alignment.CenterEnd).padding(end = 16.dp)) { StoryPlayButton(48) }
-    }
     Strip("Karaoke", "Hát cùng beat", Color(0xFF5B1F45), Color.White, Color(0xFFF0CFE2), { vm.mainTab = TAB_KARAOKE }) {
         Text(buildAnnotatedString {
             withStyle(SpanStyle(color = Color(0xFFFFD400))) { append("Hàng cây") }
@@ -147,6 +143,10 @@ private fun Strips(vm: PlayerVM, story: Boolean) {
         Box(Modifier.align(Alignment.CenterEnd).padding(end = 20.dp).size(64.dp, 46.dp).clip(RoundedCornerShape(13.dp)).background(Color(0xFFE5322D)), contentAlignment = Alignment.Center) {
             Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(34.dp))
         }
+    }
+    Strip("Truyện", book?.title ?: "Đọc và nghe truyện", StoryDeep, Color.White, Color(0xFFCFE3E7), { vm.openStory() }) {
+        if (book != null) BookCover(book, Modifier.align(Alignment.CenterEnd).padding(end = 40.dp).requiredHeight(104.dp), 11, 8)
+        Box(Modifier.align(Alignment.CenterEnd).padding(end = 16.dp)) { StoryPlayButton(48) }
     }
 }
 
