@@ -5,6 +5,8 @@ import os, re, subprocess, sys, time, traceback
 import uiautomator2 as u2
 PKG = "com.playmusic.app"
 FULL = bool(os.environ.get("SHOTS_IN_LOG"))
+# PHAN = nhac | truyen: hai máy ảo chạy song song, mỗi máy một nửa; bỏ trống là chạy hết
+PHAN = os.environ.get("PHAN", "")
 os.makedirs("shots", exist_ok=True)
 rep = []; hard = []
 
@@ -30,7 +32,8 @@ def tap(t, timeout=6, exact=False):
         if sel.wait(timeout=timeout if sel is not None else 1): sel[0].click(); time.sleep(0.7); return
         timeout = 1
     raise AssertionError(f"không thấy '{t}'")
-def step(name, fn, critical=False):
+def step(name, fn, critical=False, phan="nhac"):
+    if PHAN and phan and phan != PHAN: return
     try:
         r = fn(); log(f"OK    {name}" + (f": {r}" if r else ""))
     except Exception as e:
@@ -48,6 +51,20 @@ def find(t, tries=40):
     raise AssertionError(f"cuộn không thấy '{t}'")
 def start():
     shell(f"am start -W -n {PKG}/.MainActivity"); time.sleep(6)
+def home():
+    for _ in range(7):
+        if d(text="Kỳ Kỳ").wait(timeout=4):
+            # máy ảo chậm có lúc trả về màn hình cũ: chờ rồi xem lại cho chắc đang ở Trang chủ
+            time.sleep(1.5)
+            if d(text="Kỳ Kỳ").exists and d(description="Cài đặt").exists: return
+        d.press("back")
+    raise AssertionError("không về được Trang chủ")
+def tab(t):
+    """từ bất cứ đâu về Trang chủ rồi mở một phần"""
+    home()
+    if t == "Trang chủ": return
+    if t == "Thư viện": tap("Nghe nhạc", exact=True); tap("Bài hát", exact=True); return
+    tap(t, exact=True)
 def media():
     """trạng thái phiên phát nhạc"""
     o = shell("dumpsys media_session")
@@ -63,15 +80,15 @@ sh("logcat", "-b", "crash", "-c")
 d = u2.connect(); d.implicitly_wait(5)
 
 def t_launch():
-    start(); assert pid(), "tiến trình không còn"; assert has("Trang chủ", 20), "không thấy giao diện"
+    start(); assert pid(), "tiến trình không còn"; assert has("Nghe nhạc", 20), "không thấy giao diện"
     shot("home"); time.sleep(12); assert pid(), "app tự đóng sau khi mở"
-step("Mở app", t_launch, True)
+step("Mở app", t_launch, True, phan="")
 def t_tabs():
-    for t in ("Thư viện", "Karaoke", "YouTube", "Cài đặt", "Trang chủ"):
-        tap(t, exact=True); time.sleep(1.5); shot("tab_" + str(n[0])); assert pid(), t
-step("Mở 5 tab", t_tabs, True)
+    for t in ("Nghe nhạc", "Thư viện", "Truyện", "Karaoke", "YouTube", "Cài đặt", "Trang chủ"):
+        tab(t); time.sleep(1.5); shot("tab_" + str(n[0])); assert pid(), t
+step("Mở các phần", t_tabs, True, phan="")
 def t_play():
-    tap("Thư viện", exact=True); tap("Bai Thu Mot"); time.sleep(4); a = media(); time.sleep(2); b = media()
+    tab("Thư viện"); tap("Bai Thu Mot"); time.sleep(4); a = media(); time.sleep(2); b = media()
     assert b[0] == "PLAYING", (a, b); shot("playing"); return f"{a} -> {b}"
 step("Phát nhạc trên máy", t_play, True)
 def title():
@@ -89,7 +106,7 @@ def t_speed():
     s = media(); tap("1x", exact=True); d.press("back"); time.sleep(1); assert abs(s[2] - 1.5) < .01, s; return s
 step("Tốc độ phát 1.5x", t_speed)
 def t_set():
-    d.press("back"); time.sleep(1); tap("Cài đặt", exact=True)
+    tab("Cài đặt")
     find("Cân bằng âm lượng"); tap("Cân bằng âm lượng")
     find("4 giây"); shot("settings_quality"); tap("4 giây", exact=True)
     find("Nhớ tạm nhạc"); time.sleep(1); shot("settings_cache")
@@ -97,13 +114,15 @@ def t_set():
 step("Cài đặt mới (cân bằng, chuyển mượt, bộ nhớ tạm)", t_set)
 
 def t_backtab():
-    """đang mở danh sách con trong Thư viện, sang tab khác rồi bấm Back: phải về Trang chủ, không thoát app"""
-    tap("Thư viện", exact=True); tap("Playlist", exact=True); tap("Nghe gần đây", exact=True); time.sleep(1)
-    tap("Cài đặt", exact=True); time.sleep(1); d.press("back"); time.sleep(1.5); shot("back_tab")
-    ok = d(text="Âm nhạc của bạn").exists
+    """đang mở danh sách con trong Thư viện, bấm Back lần lượt: về Thư viện, Nghe nhạc, Trang chủ, không thoát app"""
+    tab("Thư viện"); tap("Playlist", exact=True); tap("Nghe gần đây", exact=True); time.sleep(1)
+    d.press("back"); time.sleep(1); assert d(text="Thư viện").exists, "Back từ danh sách con phải về Thư viện"
+    d.press("back"); time.sleep(1); assert d(text="Âm nhạc của bạn").exists, "Back từ Thư viện phải về Nghe nhạc"
+    d.press("back"); time.sleep(1.5); shot("back_tab")
+    ok = d(text="Kỳ Kỳ").exists
     if not ok: start()
     assert ok, "Back làm thoát app"
-step("Nút Back ở tab khác", t_backtab)
+step("Nút Back lùi từng màn hình", t_backtab)
 
 # đặt sẵn một beat để thử hát và thu âm (máy ảo không chạy được mô hình tách giọng đủ nhanh)
 def t_kara():
@@ -113,7 +132,7 @@ def t_kara():
     shell(f"mkdir -p {base}"); sh("push", "ci/media/song1.m4a", f"{base}/local_{sid}.m4a")
     shell(f"""echo '{{"id":"local:{sid}","title":"Bai Thu Mot","artist":"CI","yt":""}}' > {base}/local_{sid}.json""")
     shell(f"chown -R {own} {base}; restorecon -R {base}")
-    shell(f"am force-stop {PKG}"); start(); tap("Karaoke", exact=True); tap("Beat (1)"); shot("beats"); tap("Hát", exact=True); time.sleep(3); shot("karaoke")
+    shell(f"am force-stop {PKG}"); start(); tab("Karaoke"); tap("Beat (1)"); shot("beats"); tap("Hát", exact=True); time.sleep(3); shot("karaoke")
     assert has("Beat AI"), "không có nút Beat AI"; tap("Bài trước", exact=True)
     tap("Tăng tông", exact=True); tap("Tăng tông", exact=True); tap("Lời sớm hơn", exact=True); time.sleep(1); shot("karaoke_tone")
     t = d.dump_hierarchy(); assert "+2" in t, "tông không đổi"; assert "0.25s" in t or "0,25s" in t, "lời không đổi"
@@ -131,7 +150,7 @@ def t_lyrics():
     open("lrc.json", "w").write(json.dumps({"syncedLyrics": "\n".join(lrc)}, ensure_ascii=False))
     base = f"/data/data/{PKG}/files/lyrics"; own = shell(f"stat -c %u:%g /data/data/{PKG}/files").strip()
     shell(f"mkdir -p {base}"); sh("push", "lrc.json", f"{base}/m_local_{sid}.json"); shell(f"chown -R {own} {base}; restorecon -R {base}")
-    shell(f"am force-stop {PKG}"); start(); tap("Karaoke", exact=True); tap("Beat (1)"); tap("Hát", exact=True); time.sleep(3)
+    shell(f"am force-stop {PKG}"); start(); tab("Karaoke"); tap("Beat (1)"); tap("Hát", exact=True); time.sleep(3)
     tap("Lùi 10 giây"); time.sleep(3); best = (0, 0, 0)
     for k in range(6):
         im = d.screenshot().convert("RGB"); im.save(f"shots/lyrics_{k}.png"); w, h = im.size; im = im.crop((0, h // 3, w, h * 3 // 4)); px = list(im.getdata())
@@ -154,7 +173,7 @@ def t_auto():
 step("Android Auto: khai báo", t_auto)
 def t_beat():
     """tách beat thật trong lúc app ở ngoài màn hình"""
-    tap("Karaoke", exact=True); tap("Trên máy", exact=True); time.sleep(1); shot("kara_local")
+    tab("Karaoke"); tap("Trên máy", exact=True); time.sleep(1); shot("kara_local")
     assert d(textContains="Bai Thu Ba").wait(timeout=15); y = d(textContains="Bai Thu Ba")[0].info["bounds"]; my = (y["top"] + y["bottom"]) // 2
     btn = min((b for b in d(description="Tùy chọn")), key=lambda b: abs((b.info["bounds"]["top"] + b.info["bounds"]["bottom"]) // 2 - my))
     btn.click(); time.sleep(1); tap("Tạo beat AI"); time.sleep(2); d.press("home"); time.sleep(3)
@@ -185,6 +204,73 @@ start()
 def t_bg():
     d.press("home"); time.sleep(3); assert pid(); shell(f"am start -n {PKG}/.MainActivity"); time.sleep(3); assert pid(); shot("back_again")
 step("Ra ngoài rồi mở lại", t_bg, True)
+# ---- phần Truyện ----
+def story():
+    """trạng thái phiên đọc truyện: (trạng thái, câu)"""
+    o = shell("dumpsys media_session"); m = re.search(r"truyen com\.playmusic\.app/truyen[\s\S]*?state=PlaybackState \{state=(\w+)\(?\d*\)?, position=(\d+)", o)
+    return (m.group(1), int(m.group(2)) // 1000) if m else (None, 0)
+def until(sec, f, what):
+    t0 = time.time()
+    while time.time() - t0 < sec:
+        if f(): return int(time.time() - t0)
+        time.sleep(1)
+    raise AssertionError(what)
+def t_shelf():
+    tab("Truyện"); assert has("Tủ truyện", 25), "trang truyện không mở"; assert has("Ngọn đèn bên bến sông", 5); shot("tu_truyen")
+    d(textStartsWith="Ngọn đèn bên bến sông")[0].click(); assert has("Nhạc nền", 10), "không mở được trang đọc"; time.sleep(1); shot("trang_doc")
+    tap("Nhạc nền"); assert has("Nhạc nền khi nghe truyện"); tap("Mới thêm", exact=True); time.sleep(1); shot("nhac_nen"); d.press("back"); time.sleep(1)
+step("Tủ truyện, trang đọc, chọn nhạc nền", t_shelf, phan="truyen")
+def t_piper():
+    """tải giọng Piper thật rồi đọc bằng giọng đó"""
+    if not d(description="Tuỳ chỉnh").exists: tab("Truyện"); d(textStartsWith="Con mèo giữ thư viện")[0].click(); time.sleep(1.5)
+    tap("Tuỳ chỉnh"); time.sleep(1)
+    for _ in range(12):
+        if d(text="Giọng Piper").exists: break
+        d.swipe(540, 1900, 540, 1400, 0.4); time.sleep(0.5)
+    tap("Giọng Piper", exact=True); time.sleep(1); d.swipe(540, 1900, 540, 1100, 0.5); time.sleep(1.5); tap("Tải về máy", exact=True); shot("tai_giong")
+    dl = until(240, lambda: d(textContains="Đang dùng giọng").exists, "tải giọng không xong"); shot("giong"); d.press("back"); time.sleep(1)
+    n = d(description="Nghe"); log(f"  nút Nghe: {n.count}, chữ Nghe: {d(text='Nghe').count}"); tap("Nghe", exact=True); time.sleep(4); shot("bam_nghe"); log("  " + str(story())); op = until(90, lambda: story()[0] == "PLAYING", "không đọc")
+    a = story()[1]; n = until(240, lambda: story()[1] > a, "không sang câu sau"); shot("dang_doc"); return f"tải {dl}s, mở {op}s, sang câu sau {n}s"
+if FULL: step("Giọng Piper: tải và đọc", t_piper, phan="truyen")
+if FULL and PHAN != "nhac": log("  nhật ký truyện:\n" + sh("logcat", "-d", "-s", "KyKy:V")[-5000:])
+def t_story_bg():
+    """về Trang chủ, tắt màn hình: vẫn đọc tiếp; bấm nhạc thì truyện dừng và ngược lại"""
+    home(); shot("home_truyen")
+    if story()[0] != "PLAYING": tap("Nghe truyện"); until(60, lambda: story()[0] == "PLAYING", f"không đọc: {story()}")
+    a = story()[1]; shell("input keyevent 223"); t = until(90, lambda: story()[1] != a, "tắt màn hình thì ngừng đọc"); time.sleep(3); b = story(); shell("input keyevent 224; wm dismiss-keyguard"); time.sleep(2)
+    assert b[0] == "PLAYING", b
+    act = shell("dumpsys audio | grep -c 'state:started'").strip()
+    tap("Phát nhạc"); until(15, lambda: d(description="Tạm dừng nhạc").exists, "nhạc không phát"); time.sleep(2); shot("home_nhac"); s1 = story(); assert s1[0] != "PLAYING", f"truyện vẫn đọc: {s1}"
+    tap("Nghe truyện"); until(60, lambda: story()[0] == "PLAYING", f"truyện không đọc lại: {story()}"); until(8, lambda: not d(description="Tạm dừng nhạc").exists, "nhạc vẫn phát khi đọc truyện")
+    tap("Karaoke", exact=True); time.sleep(1); shot("thanh_phat_truyen"); home(); tap("Tạm dừng truyện"); until(10, lambda: story()[0] != "PLAYING", "không dừng"); return f"đọc tiếp khi tắt màn hình ({t}s sang câu), {act} nguồn âm thanh"
+step("Truyện đọc nền, nhường nhau với nhạc", t_story_bg, phan="truyen")
+def t_timer():
+    tab("Cài đặt"); find("Đặt hẹn giờ"); time.sleep(1); b = d(text="Đặt hẹn giờ")
+    for k in range(3):
+        log(f"  nút hẹn giờ: {b.count} nút, {b.info['bounds']}"); b.click(); time.sleep(2); shot(f"bang_hen_gio_{k}")
+        if has("Theo thời gian", 1): break
+    log("  chữ trên màn hình: " + " | ".join(re.findall(r'text="([^"]+)"', d.dump_hierarchy()))[:700])
+    tap("Hết chương này", exact=True); time.sleep(1); tap("Đặt hẹn giờ"); assert has("Dừng khi hết chương"); shot("hen_gio"); tap("Tắt hẹn giờ"); home()
+step("Hẹn giờ hết chương", t_timer, phan="truyen")
+def reopen_story():
+    shell(f"am start -W -n {PKG}/.MainActivity"); home(); tap("Nghe truyện"); op = until(120, lambda: story()[0] == "PLAYING", "không đọc")
+    a = story()[1]; return f"mở {op}s, sang câu {until(300, lambda: story()[0] == 'PLAYING' and story()[1] != a, 'không sang câu sau')}s"
+def t_piper_again():
+    """tắt hẳn app rồi mở lại: đọc tiếp bằng bản giọng đã lưu"""
+    shell(f"am force-stop {PKG}"); sh("logcat", "-c"); r = reopen_story(); o = sh("logcat", "-d", "-s", "KyKy:V"); assert "tạo tiếng" in o and "hỏng" not in o, o[-1500:]; return r
+def t_piper_copy():
+    """bấm Nghe ngay lúc giọng đang được chép vào máy"""
+    shell(f"am force-stop {PKG}"); shell(f"rm -rf /data/data/{PKG}/files/piper/*"); sh("logcat", "-c"); r = reopen_story(); o = sh("logcat", "-d", "-s", "KyKy:V"); assert "tạo tiếng" in o and "hỏng" not in o and "chép thiếu" not in o, o[-1500:]; return r
+def t_piper_backup():
+    """bộ đọc của máy không chạy được: tự đọc bằng bộ dự phòng trong trang"""
+    v = f"/data/data/{PKG}/files/piper"; shell(f"am force-stop {PKG}"); shell(f"rm -rf {v}/*; mkdir -p {v}/ngochuyennew.onnx; touch {v}/ngochuyennew.onnx/x"); sh("logcat", "-c")
+    try: r = reopen_story()
+    finally: o = sh("logcat", "-d", "-s", "KyKy:V"); log("  " + o[-1500:])
+    assert "bộ đọc của máy không chạy" in o, "chưa thử được bộ dự phòng"; shot("du_phong"); return r
+if FULL: step("Giọng Piper sau khi mở lại app", t_piper_again, phan="truyen"); step("Giọng Piper: bấm Nghe khi đang chép giọng", t_piper_copy, phan="truyen"); step("Giọng Piper bằng bộ dự phòng", t_piper_backup, phan="truyen")
+def t_find():
+    home(); tap("Tìm kiếm", exact=True); d.send_keys("meo giu"); time.sleep(1.5); assert has("Con mèo giữ thư viện"), "tìm không ra truyện"; shot("tim"); home()
+step("Tìm kiếm ra truyện", t_find, phan="truyen")
 def t_safe():
     shell(f"am force-stop {PKG}"); f = f"/data/data/{PKG}/shared_prefs/crashguard.xml"
     ver = re.search(r"versionCode=(\d+)", shell("dumpsys package " + PKG)).group(1); own = shell(f"stat -c %u:%g /data/data/{PKG}/files").strip()
@@ -193,7 +279,7 @@ def t_safe():
     # nên phải đóng thêm lần nữa sau khi ghi tệp, liền trước lúc mở app
     if pid(): log("  (hệ thống đã tự gọi lại app sau force-stop)")
     shell(f"am force-stop {PKG}; am start -W -n {PKG}/.MainActivity"); assert has("chế độ an toàn", 10), "tệp đếm lỗi: " + shell(f"cat {f}")[:400]; shot("safe_mode"); tap("Kiểm tra và tải bản cập nhật"); time.sleep(6); shot("safe_update")
-    tap("Thử mở lại app"); assert has("Trang chủ", 20), "không quay lại được"; shot("safe_back")
+    tap("Thử mở lại app"); assert has("Nghe nhạc", 20), "không quay lại được"; shot("safe_back")
 step("Chế độ an toàn", t_safe, True)
 if f"ANR in {PKG}" in sh("logcat", "-d"): log("CẢNH BÁO: app từng bị treo (ANR)"); hard.append("ANR")
 open("shots/report.txt", "w").write("\n".join(rep))

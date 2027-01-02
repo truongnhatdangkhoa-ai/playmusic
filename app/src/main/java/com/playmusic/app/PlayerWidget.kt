@@ -45,7 +45,7 @@ class PlayerWidget : AppWidgetProvider() {
 
         private fun render(ctx: Context, mgr: AppWidgetManager, ids: IntArray, title: String?, artist: String?, playing: Boolean) {
             val v = RemoteViews(ctx.packageName, R.layout.widget_player)
-            v.setTextViewText(R.id.widget_title, title ?: "PlayMusic")
+            v.setTextViewText(R.id.widget_title, title ?: "Kỳ Kỳ")
             v.setTextViewText(R.id.widget_artist, artist ?: if (title == null) "Chạm để mở" else "")
             v.setImageViewResource(
                 R.id.widget_toggle,

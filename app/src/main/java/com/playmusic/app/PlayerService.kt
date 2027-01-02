@@ -13,6 +13,8 @@ import com.playmusic.app.ui.player.*
 import com.playmusic.app.ui.settings.*
 import com.playmusic.app.ui.theme.*
 import com.playmusic.app.ui.youtube.*
+import com.playmusic.app.truyen.AmbientMusic
+import com.playmusic.app.truyen.Truyen
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Handler
@@ -83,6 +85,8 @@ class PlayerService : MediaLibraryService() {
                 if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_METADATA_CHANGED)) {
                     val md = p.mediaMetadata
                     PlayerWidget.update(this@PlayerService, md.title?.toString(), md.artist?.toString(), p.isPlaying)
+                    // mở nhạc thì truyện dừng, thanh phát chuyển sang nhạc
+                    if (p.isPlaying) { Truyen.pause(); Truyen.makeActive(false) }
                 }
             }
         })
@@ -136,6 +140,9 @@ object SleepTimer {
     /** số bài còn lại trước khi dừng (null nếu không dùng chế độ này) */
     private val _tracksLeft = MutableStateFlow<Int?>(null)
     val tracksLeft: StateFlow<Int?> = _tracksLeft
+    /** dừng đọc truyện khi hết chương (trang truyện tự dừng rồi báo về) */
+    private val _endOfChapter = MutableStateFlow(false)
+    val endOfChapter: StateFlow<Boolean> = _endOfChapter
 
     private val listener = object : Player.Listener {
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -164,10 +171,11 @@ object SleepTimer {
             val left = endAt - SystemClock.elapsedRealtime()
             if (left <= 0) {
                 player?.pause()
+                Truyen.pause()
                 cancel()
             } else {
                 _remaining.value = left
-                if (fade && left < FADE_MS) VolumeCtl.sleep = (left.toFloat() / FADE_MS).coerceIn(0.05f, 1f)
+                if (fade && left < FADE_MS) (left.toFloat() / FADE_MS).coerceIn(0.05f, 1f).let { VolumeCtl.sleep = it; AmbientMusic.sleep = it }
                 handler.postDelayed(this, if (fade && left < FADE_MS) 250 else 1000)
             }
         }
@@ -179,7 +187,8 @@ object SleepTimer {
     }
 
     fun detach() {
-        cancel()
+        // trình phát nhạc đóng lại mà truyện vẫn đang đọc thì giữ hẹn giờ
+        if (!Truyen.playing) cancel()
         player?.removeListener(listener)
         player = null
     }
@@ -190,6 +199,13 @@ object SleepTimer {
         endAt = SystemClock.elapsedRealtime() + minutes * 60_000L
         _remaining.value = minutes * 60_000L
         handler.postDelayed(tick, 1000)
+        Truyen.showTimer(minutes)
+    }
+
+    fun startEndOfChapter() {
+        cancel()
+        _endOfChapter.value = true
+        Truyen.showTimer(-1)
     }
 
     fun startEndOfTrack() {
@@ -210,8 +226,11 @@ object SleepTimer {
         _remaining.value = null
         _endOfTrack.value = false
         _tracksLeft.value = null
+        _endOfChapter.value = false
         fade = false
         player?.pauseAtEndOfMediaItems = false
         VolumeCtl.sleep = 1f
+        AmbientMusic.sleep = 1f
+        Truyen.showTimer(0)
     }
 }

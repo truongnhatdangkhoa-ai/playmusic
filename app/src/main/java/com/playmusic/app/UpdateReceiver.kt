@@ -41,7 +41,7 @@ class UpdateReceiver : BroadcastReceiver() {
         )
         val n = NotificationCompat.Builder(ctx, "updates")
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("PlayMusic ${st.version} đã tải xong")
+            .setContentTitle("Kỳ Kỳ ${st.version} đã tải xong")
             .setContentText("Chạm để cài bản cập nhật")
             .setContentIntent(open)
             .setAutoCancel(true)

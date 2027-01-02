@@ -1,0 +1,1880 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<script>
+/* Cầu nối giữa trang đọc truyện và app Kỳ Kỳ (Kotlin: truyen/Truyen.kt). Chạy trước mọi mã của trang.
+   Trang vốn chạy trong Capacitor nên ở đây dựng lại đúng những phần Capacitor mà trang dùng. */
+(function(){
+  const N=window.KyNative;if(!N)return;
+  /* gọi hàm của app, nhận kết quả sau */
+  let seq=0;const wait=new Map();
+  const call=(m,a)=>new Promise((res,rej)=>{const id=++seq;wait.set(id,[res,rej]);N.call(id,m,JSON.stringify(a||{}))});
+  window.__ky={done(id,ok,v){const w=wait.get(id);if(!w)return;wait.delete(id);ok?w[0](v||{}):w[1](new Error(String(v)))}};
+  const plug=names=>{const o={};for(const n of names)o[n]=a=>call(n,a);return o};
+  const DT=plug(['piperInfo','piperPut','piperOpen','piperRun','piperDel','saveOpen','saveChunk','saveClose']);
+  window.Capacitor={isNativePlatform:()=>true,Plugins:{DocTruyen:DT}};
+
+  /* chỗ đang đọc được ghi thêm một bản vào bộ nhớ app, phòng khi app bị tắt đột ngột */
+  const KV=new Set(['dt_pos','dt_last','dt_prefs']);
+  try{const v=JSON.parse(N.loadKv());for(const k in v)if(KV.has(k))localStorage.setItem(k,v[k])}catch(e){}
+  const set=Storage.prototype.setItem;
+  Storage.prototype.setItem=function(k,v){set.call(this,k,v);if(this===window.localStorage&&KV.has(k))N.saveKv(k,String(v))};
+
+  /* speechSynthesis: WebView không có sẵn, dùng bộ đọc của Android */
+  let voices=[],sq=0;
+  const synth={
+    speaking:false,pending:false,paused:false,onvoiceschanged:null,
+    getVoices:()=>voices,
+    speak(u){
+      const id=++sq;synth.speaking=true;
+      const end=(f,e)=>{if(id!==sq)return;synth.speaking=false;try{f&&f.call(u,Object.assign({utterance:u},e))}catch(x){console.error(x)}};
+      call('ttsSpeak',{text:String(u.text||''),lang:u.lang||'vi-VN',rate:u.rate||1,voice:u.voice?u.voice.voiceURI:''})
+        .then(()=>end(u.onend),err=>end(u.onerror,{error:String(err&&err.message||'synthesis-failed')}));
+    },
+    cancel(){sq++;synth.speaking=false;call('ttsStop')},
+    pause(){synth.cancel()},resume(){},addEventListener(){},removeEventListener(){}
+  };
+  Object.defineProperty(window,'speechSynthesis',{value:synth,configurable:true,writable:true});
+  window.SpeechSynthesisUtterance=function(t){this.text=t||'';this.lang='vi-VN';this.rate=1;this.voice=null;this.onend=this.onerror=null};
+  call('ttsVoices').then(r=>{voices=r.voices||[];if(synth.onvoiceschanged)synth.onvoiceschanged()}).catch(()=>{});
+})();
+</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Đọc và nghe truyện</title>
+<link rel="icon" href="data:image/png;base64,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">
+<meta name="claude:search" content="Bản chạy thử ứng dụng đọc truyện chữ và nghe truyện đọc to bằng giọng tiếng Việt có sẵn trên điện thoại. Người dùng chọn truyện, đọc từng chương, bấm nghe để máy đọc to và tô sáng câu đang đọc, chỉnh tốc độ, cỡ chữ, nền tối, dán truyện của riêng mình, và có thể nạp giọng Piper tiếng Việt chạy ngay trên trình duyệt. Giao diện kiểu app đọc sách trên điện thoại, nền xanh đậm với hình cuốn sách mở và sóng âm.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0e181c);--ink:light-dark(#14232a,#e6edef);--mut:light-dark(#566870,#98abb2);
+--line:light-dark(#e2e8ea,#22343a);--card:light-dark(#f3f6f7,#152227);
+--deep:light-dark(#0f3b46,#0a2a32);--acc:#ff6b4a;--accd:light-dark(#d9482a,#ff8a6e);--hl:light-dark(#ffe1d6,#4d2519)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+:root[data-theme=paper]{color-scheme:light;--bg:#f4ecdc;--ink:#3b2f22;--mut:#7b6a55;--line:#e2d4bb;--card:#ebdfc8;--hl:#f2c9a6}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Be Vietnam Pro",system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+[hidden]{display:none!important}
+.wrap{max-width:1080px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+
+/* thư viện */
+.hero{position:relative;background:var(--deep);color:#fff;padding-top:max(20px,env(safe-area-inset-top,0px))}
+.libset{position:absolute;z-index:2;top:max(12px,env(safe-area-inset-top,0px));right:12px;display:flex;align-items:center;gap:6px;border:0;border-radius:999px;padding:8px 14px;background:rgba(255,255,255,.14);color:#fff;font:600 14px/1 system-ui,sans-serif;cursor:pointer}
+.hero .libset svg{width:18px;height:18px;flex:none;max-width:none;margin:0}
+.hero .libset{white-space:nowrap}
+#lib .hero>.wrap{padding-top:44px}
+@media(max-width:620px){#lib .hero>.wrap{padding-top:54px}}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:20px;align-items:center;padding-block:28px 0}
+.hero h1{font:700 clamp(32px,7vw,50px)/1.05 Literata,Georgia,serif;margin:0 0 12px}
+.hero p{margin:0 0 20px;color:#cfe3e7;max-width:34ch}
+.hero .logo{display:block;width:100%;max-width:300px;aspect-ratio:1;margin:0 auto 28px;border-radius:22%;box-shadow:0 12px 32px rgba(0,0,0,.35)}
+@media(max-width:620px){.hero .logo{max-width:200px;margin-bottom:24px}}
+.hero svg{width:100%;height:auto;display:block}
+.cta{display:inline-flex;align-items:center;gap:10px;min-height:48px;padding:0 20px;border:0;border-radius:999px;background:var(--acc);color:#1a0a05;font-weight:700}
+.cta svg{width:20px;height:20px}
+.cont{font-size:14px;color:#cfe3e7;margin:10px 0 24px}
+@media(max-width:620px){.hero .wrap{grid-template-columns:1fr;padding-top:16px}.hero svg{max-width:340px;margin:0 auto}}
+.lib{padding-block:28px 40px}
+.lib h2{font:600 22px/1.2 Literata,Georgia,serif;margin:0 0 4px}
+.note{font-size:13px;color:var(--mut);margin:0 0 16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:14px}
+.book{display:grid;grid-template-columns:92px minmax(0,1fr);gap:14px;background:var(--card);border-radius:16px;padding:12px;border:0;text-align:start;width:100%}
+.cover{aspect-ratio:3/4;border-radius:10px;display:flex;align-items:flex-end;padding:8px;color:#fff;font:700 14px/1.15 Literata,Georgia,serif;position:relative;overflow:hidden}
+.cover i{position:absolute;inset:auto -20% 55% auto;width:80%;aspect-ratio:1;border-radius:50%;background:rgba(255,255,255,.18)}
+.book b{display:block;font:600 18px/1.25 Literata,Georgia,serif;margin-top:2px}
+.book small{display:block;color:var(--mut);font-size:13px;margin-top:4px}
+.bar{height:6px;border-radius:3px;background:var(--line);margin-top:10px;overflow:hidden}
+.bar span{display:block;height:100%;background:var(--acc)}
+.brow{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.chip{min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--bg);font-size:14px;font-weight:500}
+.chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.add{display:flex;align-items:center;justify-content:center;gap:10px;min-height:120px;border:2px dashed var(--line);border-radius:16px;background:none;color:var(--mut);font-weight:600}
+.add svg{width:22px;height:22px}
+.vbox{margin-top:22px;border-radius:14px;padding:14px 16px;background:var(--card);font-size:14px}
+.vbox b{display:block;margin-bottom:4px}
+.vbox.warn{background:var(--hl)}
+.vbox ol{margin:6px 0 0;padding-left:20px}
+
+/* trình đọc */
+.reader{--rbg:var(--bg);--rink:var(--ink);--rmut:var(--mut);--rhl:var(--hl);background:var(--rbg);color:var(--rink);min-height:100%}
+.reader.t-light{--rbg:#ffffff;--rink:#1b2328;--rmut:#5f6d73;--rhl:#ffe1d6;color-scheme:light}
+.reader.t-paper{--rbg:#f4ecdc;--rink:#3b2f22;--rmut:#7b6a55;--rhl:#f2c9a6;color-scheme:light}
+.reader.t-dark{--rbg:#101417;--rink:#d9dee0;--rmut:#8c979c;--rhl:#4d2519;color-scheme:dark}
+.top{position:sticky;top:0;z-index:5;background:var(--rbg);border-bottom:1px solid color-mix(in srgb,var(--rink) 12%,transparent);padding-top:env(safe-area-inset-top,0px)}
+.top .wrap{display:flex;align-items:center;gap:6px;height:56px}
+.top h1{flex:1;font:600 16px/1.2 "Be Vietnam Pro",sans-serif;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ib{width:44px;height:44px;flex:none;display:grid;place-items:center;border:0;background:none;border-radius:12px;color:inherit}
+.ib svg{width:24px;height:24px}
+.text{max-width:680px;margin:0 auto;padding:24px max(18px,env(safe-area-inset-left,0px)) 200px;font-family:Literata,Georgia,serif;font-size:var(--fs,20px);line-height:var(--lh,1.75);letter-spacing:var(--ls,0)}
+.text h2{font:700 1.3em/1.2 Literata,Georgia,serif;margin:.4em 0 1em}
+.text p{margin:0 0 1em}
+.text span{border-radius:4px;transition:background .2s}
+.text span.on{background:var(--rhl);box-shadow:0 0 0 3px var(--rhl)}
+.endnav{display:flex;gap:10px;flex-wrap:wrap;margin-top:2em;font-family:"Be Vietnam Pro",sans-serif;font-size:15px}
+.endnav button{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid color-mix(in srgb,var(--rink) 20%,transparent);background:none}
+.player{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--deep);color:#fff;padding-bottom:max(10px,env(safe-area-inset-bottom,0px))}
+.player .wrap{max-width:680px;padding-top:10px}
+.pinfo{display:flex;justify-content:space-between;gap:10px;font-size:13px;color:#cfe3e7}
+.seek{display:block;width:100%;height:30px;margin:2px 0 4px;accent-color:var(--acc)}
+.ctl{display:flex;align-items:center;justify-content:space-between;gap:0}
+.ctl .ib{color:#fff;width:38px}
+.ctl .aa{font:700 17px/1 "Be Vietnam Pro",sans-serif;letter-spacing:-.02em}
+.pop{position:fixed;left:50%;transform:translateX(-50%);bottom:160px;z-index:9;width:min(92vw,420px);background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.28)}
+.pop .ph{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-weight:600}
+.pop .ph b{font-size:20px}
+.pop .stp{display:flex;align-items:center;gap:8px}
+.pop .stp .chip{min-width:52px;font-weight:700}
+.text{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.flist{display:flex;flex-direction:column;gap:6px;margin:8px 0 10px}
+.flist div{display:flex;align-items:center;gap:8px;padding:4px 4px 4px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card);font-size:14px}
+.flist span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.flist small{color:var(--mut);white-space:nowrap}
+.lq{font-size:15px;padding:10px 12px;border-left:3px solid var(--acc);background:var(--card);border-radius:8px;margin:0 0 12px;max-height:5.6em;overflow:auto}
+.btn.alt{background:var(--card);color:var(--ink);border:1px solid var(--line)}
+.stack{display:flex;flex-direction:column;gap:8px}
+.stack .btn{width:100%}
+.play{width:64px;height:64px;border-radius:50%;border:0;background:var(--acc);color:#1a0a05;display:grid;place-items:center}
+.play svg{width:30px;height:30px}
+.rate{min-width:48px;padding:0 4px;height:44px;border:1px solid rgba(255,255,255,.35);border-radius:12px;background:none;color:#fff;font-weight:600;font-size:15px}
+.toast{position:fixed;left:50%;bottom:150px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;z-index:20;max-width:calc(100% - 32px);text-align:center}
+
+/* bảng tuỳ chỉnh */
+.shade{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:10}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:11;background:var(--bg);color:var(--ink);border-radius:20px 20px 0 0;max-height:86%;overflow:auto;padding:8px max(18px,env(safe-area-inset-left,0px)) max(20px,env(safe-area-inset-bottom,0px))}
+.sheet>div{max-width:620px;margin:0 auto}
+.grab{width:44px;height:5px;border-radius:3px;background:var(--line);margin:4px auto 10px}
+.sheet h3{font:600 18px/1.3 "Be Vietnam Pro",sans-serif;margin:0 0 14px;display:flex;justify-content:space-between;align-items:center}
+.row{margin-bottom:18px}
+.row>label,.row>.lb{display:block;font-size:14px;font-weight:600;margin-bottom:8px}
+.row .val{font-weight:400;color:var(--mut)}
+.seg{display:flex;gap:8px;flex-wrap:wrap}
+input[type=range]{width:100%;height:44px;accent-color:var(--acc)}
+select,input[type=text],input[type=number],textarea{width:100%;font-size:16px;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--card)}
+select{min-height:48px}
+textarea{min-height:220px;resize:vertical;line-height:1.5}
+.btn{min-height:48px;padding:0 18px;border-radius:12px;border:0;background:var(--deep);color:#fff;font-weight:600}
+.chlist button{display:flex;width:100%;text-align:start;gap:10px;min-height:52px;align-items:center;padding:8px 12px;border:0;border-radius:12px;background:none;font-size:16px}
+.chlist button.on{background:var(--card);font-weight:600}
+.chfind{display:flex;gap:8px;margin-bottom:6px}.chfind input{flex:1;width:auto}
+#chlist{position:relative;height:min(58vh,560px);overflow:auto;overscroll-behavior:contain}
+#chlist button{position:absolute;left:0;right:0;height:52px;min-height:0}
+#chlist button small{flex:none;min-width:3.2em;color:var(--mut);font-size:13px}
+#chlist button span{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.hint{font-size:13px;color:var(--mut);margin:6px 0 0}
+.hint a{color:var(--accd)}
+.vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
+label.chip{display:inline-flex;align-items:center;cursor:pointer}
+.pstat{font-size:14px;margin:0 0 10px}
+.plist{display:grid;gap:8px;margin-bottom:10px}
+.prow{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.prow .pick{flex:1 1 180px;text-align:start}
+#khoList .pick{min-width:0;overflow-wrap:anywhere}#khoList .pick small{opacity:.7;font-size:12px}
+.prow small{color:inherit;opacity:.7;font-size:12px}
+.prow input{flex:1 1 180px;width:auto}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+.chip:disabled{opacity:.5}
+</style>
+<style>
+/* Giao diện của app Kỳ Kỳ phủ lên trang đọc truyện (mẫu 6) */
+/* ghi màu thẳng, không dùng light-dark(): WebView cũ (trước 2024) không hiểu nên mất nền thanh nghe */
+:root{--acc:#ffc76b;--accd:#8a5a00;--hl:#ffe9c4;--deep:#0f3b46}
+:root[data-theme=light]{--bg:#fff;--ink:#14232a;--mut:#566870;--line:#e2e8ea;--card:#f3f6f7}
+:root[data-theme=dark]{--bg:#0e181c;--ink:#e6edef;--mut:#98abb2;--line:#22343a;--card:#152227;--deep:#0a2a32;--accd:#ffc76b;--hl:#4a3a1c}
+.reader.t-light,.reader.t-paper{--rhl:#ffdf9e}.reader.t-dark{--rhl:#4a3a1c}
+#lib>.hero,#updRow{display:none}
+.ktop{display:flex;align-items:center;gap:2px;padding:8px 8px 4px 4px}
+.ktop h1{flex:1;margin:0;font:700 26px/1.2 "Be Vietnam Pro",system-ui,sans-serif}
+.khero{display:grid;grid-template-columns:104px minmax(0,1fr);gap:16px;align-items:center;margin:10px 16px 0;padding:14px;border-radius:22px;background:#0f3b46;color:#fff;cursor:pointer}
+.khero b{display:block;font:600 20px/1.25 Literata,Georgia,serif;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.khero small{display:block;color:#cfe3e7;font-size:14px;margin:6px 0 12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kgo{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 18px;border:0;border-radius:999px;background:#ffc76b;color:#2a1a00;font-weight:700}
+.kgo svg,.kbtns svg{width:20px;height:20px}
+.kc{position:relative;aspect-ratio:3/4;border-radius:12px;overflow:hidden;color:#fff;display:flex;align-items:flex-end;padding:7px}
+.kc i{position:absolute;right:-18%;top:-8%;width:72%;aspect-ratio:1;border-radius:50%;background:rgba(255,255,255,.16)}
+.kc span{position:relative;font:700 11px/1.2 Literata,Georgia,serif;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.khero .kc{width:104px}.khero .kc span{font-size:14px}
+#lib .lib{padding-block:22px 28px}
+#lib .lib h2{font:700 20px/1.3 "Be Vietnam Pro",system-ui,sans-serif;margin-bottom:8px}
+#books{display:block}
+.kb{display:flex;flex-wrap:wrap;align-items:center}
+.kbm{flex:1;display:grid;grid-template-columns:58px minmax(0,1fr);gap:14px;align-items:center;padding:8px 0;border:0;background:none;text-align:start}
+.kbm b{display:block;font:600 17px/1.3 Literata,Georgia,serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kbm small{display:block;color:var(--mut);font-size:13.5px;margin-top:2px}
+.kbm .kc{border-radius:9px;padding:5px}.kbm .kc span{font-size:8px}
+.kb .bar{margin-top:8px}
+.kmenu{flex-basis:100%;display:flex;gap:8px;padding:2px 0 10px 72px}
+.kbtns{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
+.kbtns button{display:flex;align-items:center;justify-content:center;gap:8px;min-height:52px;border:0;border-radius:16px;background:var(--card);font-weight:600;font-size:15px}
+.player .wrap{padding-top:8px}.pinfo{align-items:center;min-height:32px}
+#pwhere{flex:1}
+#kBg{display:flex;align-items:center;gap:6px;max-width:46%;min-height:32px;padding:0 12px;border:0;border-radius:999px;background:rgba(255,255,255,.14);color:#fff;font-size:13px;font-weight:600}
+#kBg svg{width:16px;height:16px;flex:none}#kBg span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* app tự báo bằng dòng nhắn chung */
+#toast{display:none!important}
+</style>
+</head>
+<body>
+
+<main id="lib">
+  <header class="hero">
+    <button class="libset" id="libSet" aria-label="Cài đặt"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Cài đặt</button>
+    <div class="wrap">
+      <div>
+        <h1>Đọc và nghe truyện</h1>
+        <p>Đọc truyện chữ, hoặc bấm nghe để máy đọc to bằng giọng tiếng Việt có sẵn trên điện thoại.</p>
+        <button class="cta" id="resume" hidden><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg><span>Đọc tiếp</span></button>
+        <p class="cont" id="resumeInfo"></p>
+      </div>
+      <img class="logo" alt="" src="data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAUEBAQEAwUEBAQGBQUGCA0ICAcHCBALDAkNExAUExIQEhIUFx0ZFBYcFhISGiMaHB4fISEhFBkkJyQgJh0gISD/2wBDAQUGBggHCA8ICA8gFRIVICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICD/wgARCAFAAUADASIAAhEBAxEB/8QAHAAAAAcBAQAAAAAAAAAAAAAAAQIDBAUGBwAI/8QAGgEAAgMBAQAAAAAAAAAAAAAAAgMAAQQFBv/aAAwDAQACEAMQAAABo4lN2cBhKaoBTkkApCVFSpllqAmFQ5SlqzgTpDAHVYgIScHBIbgCQ5khuLGQMVLGQNcXFI1xYyBriolPJw91zu4KiQkEQOYhJDJAFXxQAbEALLHgNRBy08s66fVLVldhMtvYqLEFNpJRYkw26NOsNR22HerKA0CHcurncjoWi4d3opQ3G0vUHgiG60xoZwL9iwD8Qwl3B0pAQ4R5PiDBKBRIQDoXCLkTSn1OzaJ65JWzlaW7hhm41pdPyZltXeK1Ehszr8iLlrnRUKljprMF0onLPG2X5m75rzRr1G1JqmNdU7P9wyjYusketShO7gJtwFESltKC9tcXldOXoxcunZ3a13MkwUxPWjSHNbKZ5Tqs1LxiUvQyjwcQ8YOuHMVUoKpV2CZyDxwGn4mVcGrt02/LY+eNHK7Vo9owkpstPrVp3ZqxHzjBsiiO26Wtn0nO5+vUb1EVVOvbRhnOQ6VAWC1GpKaK5z1H5fAstWUScGrF3Su3heS6DpTLO2MlYyKBlnio6XkqNJ3R09PnPtYy3o5m7ls4emfCIlbXbLVnjxF2LIH9LzOsFyyua0ouLRHtAx7Axc7xvWYSGHuaNSo2yL1VVWX0RGXOYrWMmsFpSqoPQ9Y8DUdYo/0kuzFiMMQ+/UOBFwdwiYgoBrqw6Fjx5fqFpie0ZzyRts2SdXCku4S05nTtOCGqm2XLjekMkWUykVXbRDlYmGgm0T5vSfc2sYFLSTrL8+nZciQPrzMwuMI1MSAzFhrs9Neecr4aPEdCymE0gGNYKOAPY4FggodfQlvPR3SegqfX9UwOwdqjHdLDaI+AcUKr6PJUeRhRUQH5xcQI8VhRQnMl6+5ZzfOTuodIds9+cg8D03amp8LA1HMN4CjYHosFR1kypWUUxnoMQuVlhsuhOm32YYOVrGYdDJIskliAvoHE7zkbV6dq+WuQi6Ko5KibjjWzeqTsGGfNIminmypyutKFXxbNSq9/z7kbagi7T6uNuVYhCQRf0WoaYgrkZmmo5ppEmZZPteLmdxuLd3zdbWFnIejNLxkqVKU+4syDJt2wn0P0ck7l+nZwutFxzYIgh8/qoq9LI5exyprsBoevwXUaiOZ0ogy649ctXatO60u8Vbi68yI5f9nNAoW6rSIWKAlFF6CUb9k0UrQ88vZhUcc2PJLtO4VM1HqEXAS2F72ShYSU8p6xd6W/oLBd1oJ3PrxRqq9JFY0WBm4OriWXJPsTEQlxZ1KwNkajcAE+3q2DlqqD9yCvXfh7MJOMf01Xyg8Miaqkohmm2bGLjztB7nnt+C65mGgVcmQxZlDSMZNMiEMnAuzSmRpFYDitlzG8ZpZ6faqII6Dnzqr6Qr67uI7GOXNXyOQ/WjZCRyghEypRGM6CuYok2xaJkVu5u1WmWqvVbVda2XUrpbZNAuixhEMkmibjOcZF3ByMzNjqNbXroqFoZW2FdSckMiH1tmLz0+TmWzM5XUeBySPGr6kr4ltcVqXhCNoremltmyGx05KhuG+jMmPCWdfhAzPIxiqdE4VW8cza9tibxKkUHhdWdlzw8tiL4ENarGHLap0lWIgYa7wvM6ERZivXpBBUmzO2TejbWPPgeDMyqbAFRNSxZ5nrkPl04AhZ631kIlUI/OUeMQqgcpWCicwjRadJjz+Z6L6MjY9bHzNEosNwDLcv4hcZYZ2mHJN6GuT23Ao3coCC5RFwAePr69E5X2sBn2zDapRhPvylLnVScdV5dUtsnR5CglsV2+o9HNlZFC+j5hR4xKUKchWNxYaHyetJojD+b1P0q9HPu4dQUWjoo5sMmlHzqSSV0PDWHKabkxkDMnjZPqcxWKdx4kwZShOd0YOrXihaXNCSaOr0CN9oaZ83Qy5u6Pi35SnSiGWSIdTAViUVolE9Rgam423n89Y8JWxlWk8HSmwgyjU4WDCqmwiSVJxWudJaOq6oMsS1fc536Jf8TtnIfqZsfr7MfoBPCLXUtOf9WZsOgya9jLbBjZPF3UkwdxsSetj1vKWMK8eisB6+Mu4DUFmUcQHocwCn6U1I5BUQFYatJQxxI0zFukObMtAcJZmhbCyaMUWSTIWVmgiZtN4fZ13O3aFHU0pU+i1j9PmNudc9L2WgksXRj5NubVhAklY4FQGchDFsVyVq0FFDFQm7mkI910UqpatM4cMs5E5JO6oLICWWbvmWOcWnfK3WL7ymZxA77CMPFktWQbeWl0Vjd0cLekdVUbavYUwdBkVTMQ0RvVREhBQT12qqJk25+AeekoiJUCnKERAOWFw9xDxuG7TKsWojyhRoOHqITEETXcsTqdZ7XmC2J21zGBr4y37sPepmxFyJIJrzDIo5k0eoV1HYMlHol35+LwOSHDxiAiaxKc57IOEIZQOWUA9xCPd13w8MgAbpSYLFlpgr1RMTgJgYBBhzpGBi3JCs1SFLIJeA1kIoDFkBTjWnyo2KQq9cKYeq+7uqw4QkADBK/8QAMRAAAQQCAQMDAgQGAwEAAAAAAwABAgQFERIGEBMUICEwMRUiNTYjJjIzNEEWJUBQ/9oACAEBAAEFAvo7W/8AxbW1tb+s7rf/AK9rf0nf6OlxXFQDMjww+QIm6fyjr/jmTT4DKMp4q+NTFKD8VpaWlpMyaCYS9NPThTwWkz/Qd/otFVcVctKv0yOLBxWOAos0WXJl5ES/WEpZ3HRU+oMZJiWum7CJRwhUTEWYp4PF2ioD2qOFckQ1awV/s9auSNvEaiQWk7L7e5/oNFVMaaxEZMTSevLI22gAY1tFsDDCz1HTGj9R3iI12ydbW1tbW0338pZtCO3xFGMnT/0835eSXLksrRZkQendvqjHKcotWpp528gfG4gNVlZuV6g7nUpHR7JrE+S37mTMosgw+QDYNbk2mltoDd5eF2U3hFiD8obA9PKKdvf93mA45zhMc2ZArkOSTyC4QzKTG4uNSDyaMch1HGCNYKcm/oMmZNFRiqsfzsmjyTtp22tsyzWVrirVMrTuxtMzynFPFP7KeNFZqAxJCSr4+855cOWSxj3Jig85DtwozhAtk2Ox46Ird0FIGSy9i/J5e74Xx2ZMyiyjFfEGqkjNxy5ie7WgVp8ltXK1OyG4OnGzihYwhitDjOKeKlHtCLznapuAdA9iBgQcZYxDWACQA18pkKlutX8LXLGEplKHH1aZGyNaVrMnGXIu/spYDJXmrdI1IIWFxQU1avFSq1pIuExRlY6UA6tYm7SUWXk07yeTifSjePIUX/PVt+JhlFNX6FK20ccCRq9ME7MIV4KcPmcWjGTwkyqCrkMatAs8pOIa8r9uaxXGxjKdrGnjGvSDkm9D5iene5cMQFcry5u/ejj7WRPjOnqVBvspWRMi5GA0+epso52pJDyESKNgUl91kMAGwxq5q5tKDJlCTO0WfUFmL5JWXW1XvSrRx9ydktog5S2zOqIfNaeD7LYr1hwxZipokEqtWVo9qvciYjx5jPOqo9QXmLasStWu2JxRspZqU69Gsa3ATX+pRRexl8hZT/L9ou8Xr5m+BUOoAkcR4kV2iC8GzTLUO0dLimioO7IlsdcUpeQn+9LTptxcRG4xHGbeNQLMU/V2udvIluJskL046Jryo4weKWVq2MgLwkexN/zd6VMt+5SphoVMllA0wX8nYvy9ulpaWPyxqj07o7Ir9KF2txkMjR2iHrgcXAsMw/GMf6dIbwg0rpneJYmURhZyHEKL2nd/4bKU4Tfyiivgj4whYPLPFa3byEuFuNiFv2dM430lDJ3xUqty4a7Z9mlpaWlxXFY+7OmarYicOfrcGjdnB5NEqq2q9exkLMbNj8kWHagFj3fO0pvKTSkzxd+Tu8n0nk+k0VTpkmM4WxGJk6Ectctiya2ajgT2wZCn6G2sXU9dlJSYY81kHvXfbiqLX8hlsfHHX0yZlpfCwd9xHMIdqqd5AI5SOnUGT/mlKOmWlxXj+GGvGtLSHB5SBWhQoZ6z5bz9mfUn6lueEhJlIuj6+z9RXfS472aUBymum/jNdTfqzjnFMy3FbTu2/NKD4u01vH9SA8Wb7f6g3xJcUOrOS9I+2raZxcVrszLBVvNkr1po3yzecvd0zWJWxHVBZGyf4Dl/HKEhzWk1czh6VZmDhmaPUmcZpZ7qdm9O4TeFbQQGslNhMqEfSZ9g6rrTl20tdmiox1KLScZjOFvNa5itjKz9orpoOgWrDkeXu6cw0BhXTo42squrKg/CzK9hWpY+m38p9M/AcT+48z+u9S/41pv5To4b1tB109VHXw6YcaPW7/LZ/FRqETMmgyYQ1zE0XKNmtPViRiO0g2uEXOSTqKw0fHgr9f01F2WlrvTB6m82mba6U/trqn9GisyYU8LT/a3Tf9nF/uHMfrfUf+Na/a2FOKGHdYj9FVz977WRC1nGs632ZQZWp87DN7YffGx/6XqSP8fS0nZP2wn64zppfPS/wLa6n+cR2Bl/FiOm/wCxjP1/MfrXUf8AjGy7kxHbFfo+1b/efJO/x2Z1F0WJnC4iMuK4rXcf3xL7xHUcO1apK09rEWa4X7US+nyCb79OfAtrqL5xXFaWlSyNii2Ed5ZbPPrJ3cjYux0tLisb8Yras/u1XC+ChrszMzAeMYkuRZ/URI8gPJSqy34YRZ4R7Q++AJzxmdFzx8vhxnIAkeo+Ipa2mZYa81upr5wTaGs628ZwXFcVpY6zGpcydqNy5pcVwXBUPjGo7fzOzLO3oEWoKEhRTGAylcHp5NN4NGCe1pPaTm2ufaK6aP8AxS8bLHi8Z77aTR2o0rKHWtimLMW4RxlqID8x8cpZjYXiTiTjTwXFcVwTDTCXjWMtjYEyhHGVqUsvYuZOzB8ZedGo2gwdk/ZkKuU72axQO/sZY2z6W5Zs+kzOZDq27doxWBxvKfJc15E7BmpUKJFPDjRMcUakBSCpDXjTDUQqIFCo8nhiCSUMVUgogqDXNmXkXJEhAwshRnStO3auKRjxqwr184Rop/bB/mZvU4yRvNUlH5EAhZUsLZKaLRhCUk8nW3TO6aSaaaSJWEVHqSGphXiUQoYEGimaMGeSeS26+ezOtrIUo36p8XcGnZUbEKlyx1MacCEmSftZBJweUfCVhyISnUaqAcPHB1pcVxXFcVpMmdfDtYrcU4lAO3CCImd07p1pcVxXFa7ngsxR08vos6BNjBxlHwDALTLitMvyriuK4ritJu5BcZAHpk60uK4rS4p5DZeUK8gnXx2MFmWToPTO/wBBlhsd5ZNH5IcinOw6n8p4iXAC8cFBrUU1rJCQ8qyEcBlruVuUf9LXY1+sFFzBHTnyh09azJemZl4xsm8SjISHJfmlG1VHar26xKtj34+vCxZq2AkiQxWU5EknhteNl42XjZeJl4oqMXiuZEzCdCsHEhlgVlNN9mZHtwCpvatKfoqzFzwRIubyJVK1kpqs5iS9Ky9OzJhumghvOKGSbrJvVvj9zM8pArvFoCjXA8U8VwXBcFwXBcHXFcGXBR3F4/1CLzRPsyMd5J+A0RjFTVwsrdfjb0uLobO04DjKHhZeJl4mXjUY6WUreQNoXz7aIPHDGVfEMlmqJEzONgp9QV1LqAqlnMg6fL5Z1+LZdfjWUZR6gush9RxQc1jiqEhkjpcUzOmfnAzvp4rjpcEexWrrJZWmVNKBAvJmXkR8nerJs9lGUeorih1Gh56jJDyWPIhyhJX6bVrBhOEveqIZTEvVtlyDEXqYr1M15zLzHXkKvJNeWaYxl5jryrVWSGLxzrZa0CQJjsDiNcoRduMlKCu369JWL2StpwAZ5tX4058sdJ1tFeXhY5157C85l6ia9QyjYEz/AIhGUZPXtj+z9t/DzXkkvJNcpr57cdtpaWuzTmyawRlGyyDYVPIxqq1n7dh3tWnUL1sT1+ozcLNiPkLYjuVl05SOsXL5eK8gvI4uY+3yuU1zmvLJeRNJb2/Z07LS4riuKaCjHTjrAtsamUBPGuC4LitL7PXPCbReqmnU1KVRScEXtGaXbS4rGfGTuF8AkC0ULz1InBRDKcpC4PxWlpMm9mvcyZAufwyYaJhkqzHJxrguK4rS130tLitLSBLw2jklYPwXBBrlNL8MFVie6zw76Wva/dmeUgYYpI28PYqjTSQLLjVD0ZpuCNgdjADkrGJtBTgdOJ14141wXBcFwXFcF409eeh15TkDB2yp6eJpI2Zm0JzlOXtZvo1cqavE2enMHZnUSaVPN2AqtlqthSgMiPjPInw21LASUsHZZSxFpk+NsMvw86/DLLqOHuOoYOwmxkAs74QClmWhGxkbR08vezfQ19BnTTVfJWQIPUDoWYpkULASLa+F8LTJ2RPIytFEizx8XnZZSJKS372b6WvobW00kxHTFdRuGimyltl+L3E+WuKV+1JSLKSeaeX0NLX1dLS19Da2tra2t/Q0tLX/AND/xAAtEQACAQMDAgYBBAMBAAAAAAAAAQIDERIQITEEExQgIjJBUWEjMFKhQEJDcf/aAAgBAwEBPwH9i3+DYUGxUWdo7I6I6X5HBrRJvgwJKxfy2LCiRilyK42lyOt9DqSZfS5c9qsSd+Df5JbMT1XSVXZpclDpHVKlB05WHCKStyRhirsnU+hu/lejZEqNonK9hPSj0WdN/ZSqLpf05O5Jxx25FB1E5sxjzEq1sla2ijcUDAwJUyUXEYyNRxMr7kovRHR9RGkrW3O5SrSefwKnuklsTyTsjuyXA3cijZcjk9VUaNpIqQx0XPkSZmlskRblsTqOEVEqVFNfkdOSjk9OFqo3JK2idiSziYmNt9LLVFNWVypK70lOUuSIywo3FElAcDEj9E1uPRsSekR8D0S1itxItyW4HFDW+kldDQ0KNyxYhyPgwcnZDg47MijAxMRXQnyN8DuzEwMCSLCVtYnySWLHJz5IwMH8Eo4ip7DpmJiKmOnYUbkl9kojQoXJQxdnoiD2JRuRh8nLFCJg17WKvUjzuU60KmxgKBPqYx2judypP5HD7HFLSUGijKMN2Vp9yV9EQZFXK07+lFzIUxyuMoV7+mRXrOXpREzHM3ZZlOWSwkTjYeiIK7sKEuCNFIxMTtp8kuli+NipRlDnghzpDp5T3eyI0ILhXFTl/rEaknZm5KlkVKTexLRHTx7ce4+fgi7GaM/wdz8HcRmiUrk4qMrooxXuYpLkhWUHcjjKOSOvglDNGYpjl8o6mH/SPzpG19zxaPGHizxT+jxj+hdb9oj1NKXJOlGcbwYumv7mPpmvaxwp0l6mS6mkuEdBU7nT/wDhP9SnLF3PGP6PGHjEPqYyVn5omA6bMShWlSex41fx/sfXL+P9lWo6ksnp0/WOhQlCPLKdSdN5QdjFvcdl57UMRMhM9S9opRfu2MYfZ2l8M7J2TtIdOI5Rjwic3LnVLzpkZGSfJhBnZXwztfk4+SVQlK49Uv2UITMjIbHrby//xAAtEQADAAIBAwMEAgEEAwAAAAAAAQIDERIEITEQE0EUIjJRIGEjMEBCYlJxkf/aAAgBAgEBPwH/AHVZFPkfVx8H1Z9WLqW/gWf9yycksSHqFuj6hfCIyTQ1r+bZd0/xMlTvt3Ji7/Ejo/8AzZOKJ8I0JCRMmRu62SkvJ2+DDXKdP4GvXkVkUnLsct9zNmeR8ZMXS/NiWvVCQkI4v4K2YpT7mCdN6KQx0X37lb2ciudfaYsPH0q1I8lM7s7ojqKnyY8s34EaMmBUcXPbZjuUbTW0Myaa7ldu5VdtmPTWxQvS74kzvyKV6aPbTKhw9owZfcX9+lPsM0l5JX6KaRxp+Svt7mP/ACPZEcTaNiXJ79W9EPfcSHAt4b2Ozlvsb14G2xGhnUVyviYp4zr0S0ZH2J7I2OtFZN7Riy60hZF8DsyvktmN7kXopHSR2ZRHfIxejY3sryJ/aVkbnuO+9E33knNSl6/ZddiTHXFiZsq9IbOTL8EdsqEzZT7HuIqiKLmb8lw1yZjhviyJmPBdis5iYh9zRopFrjRD2jwXZb/RWUjKLKNqloTUrQ8peXYshh87ZFnI2cvRoz4vu2Yuy0y7S7GmVyG38o4xX9FK8ff4FmLzk4rrvXY1E+ES6fgmWT2IyKvDK22L0Zc7M2T2/wD2YY/5159OxUJlYyDqcXt/dPg6bDpe5Xka2LEKUjaRyRaeK/ckx0rW16syUpW2Zc275WPNyOZzPda8C6ql57mLNGTsvJnW5aZPcvqYx/au7Pey3/Rwb/JjmUOZJv2zo+p0/wChejOryLX9Ic3ke9E9Pk/R9LkPpLK6bIiopeTwY8zyxxrydRna/wAcGzDNt9l6KHb0Pp7KwX+jHvFW2dPfJa9L3rsPH+z2zgcT2/7HhZeGjLj414E1P4yNprvJgxOu+iMNfJlnjkaF9rTZwOB7ZMNfiL04nE4lwe5x/IVJ+mbCsi7j6D/sT0P/AGMeNQtI0ZMHPMqfgqJpaodzPYlN+TiJfxfLZozYOXgpXj8k9RR9UfUyfUSfVR+yutleBdRkr8ZJx5b/ADr/AOGPFMeDX89GjRUbL6SGV0tLwx4ch7Fv4F0dMx9Hx+ScSQpNf6ejQ5OCOCFIkaNfy//EAEYQAAEDAQQFBwgJAgYCAwAAAAEAAgMRBBIhMRAiQVFxEyAjMjNhkTBCUnJzgaGxBRQ0YoKSwdHhQGMkU2CDk9JDokTC8f/aAAgBAQAGPwL/AFBRjHP9UVWrYpfeKL7NTi4LsW/nC+yk8HBa1imH4VR7S3iKeR6h8P6ascJu+k7AK9arR7mYfFallY473ayo0Bo7tOS6SeNnFwX2tnuqVR77474yVrwtad7WFvyX+G+k+SO6TFVh5O0t3wuvfBXXCh3HSJLRVjNg2ldFC0d+jpIWu9yMlnq5ozbtH9FyuEUO2R+AXRMNqkHnuGHuQe4CyRcKvP7KtC53pONTovyPaxu9xoqRXpz3YBdHchHcKldNaJH8Xc6oVHvL/Wx0fWJBqtyG86cFVZLl2DA9by4a1pc45AKrwLRP6HmN4701pJkOxuwISS0lm37G8NF+0Shg+aLbHHcHpvz8FfmldI7e4+UbGPMGg9yxbgq7lV+Ccw5EU8lQJrHxOa52QpmiyRpa4bDoEcTbzk+FuB6rjvTWMaXOOQCvSG9Ic9wRcSGtG0oxWAXj/mHL3IySyF7jtPlW8U7Rd0uhhffndTLIYocnIGP2xuwKcRv5/KGQhx3bFKJH3Lhu8Vfhhv8AIvz2YFRPkZrDL7qNpEoZcZgKZprWipOATmQUl3v3n9kBS+9xwAWOtMes79Fys7qbmjMqjjci2Rjn5rPnVcqZJrhtCEd7W202Kuei7ag2jdt6l1P5KeVzKm7hsTvrbzgNVrtUEq5HdoNg5oYNqa+9UHA9yEUNDfORyWu7B7q4bEXN6tbyLnPo3EuLyrsDntN7LIUUUb+zvDlK4YKAxAQtrr3doTpIW0qNpyRiEgN3zq4J7opzK3ef05oc2Lkoz58mCrap5Jjubqhalhi/EL3zWrBGODQtazxu4sC1rFGO9ur8lWyWhzDufiFWaHU9NuI0aqqVULkDJh3bUFRwqFVjwU98zLsl3rtNCmNk+koow5pJcdmX7/BMbJaGvaSagHj+yMUAaKY4aKuwC1TXRvcMaKK8dVpqW70xzdWauqRsG1R9LS4dibJKWue+t7xT4Y3x6pLbjjmjaf8A4zn9CDv/AGTfrAi6Q+dtUMEcwa+h1GbkRHZTO5wwFRREPGI2HZzORszK73HJvFCR45ef03DLgNGGse5a5jj9dyxt0HisLbZz71q3X+o6q61D36DJZaQybvNKMUzCx401HM5Jkl6jbpw0jk2Y+dU5p7Ji3KoV28S3SNYtDccM02j6HLig2epvYAXa1Rq7kReypsUreV1a3TQ4OTYYRecUG2hpr1RhQLVx7965SJ5ZMcqbAr01JhTI4J87xQvNcNNxmpE3rybv5TYLMy4wfFHEYZnYEWwf4h2/Jq1pyxvox6qqcTpq03T3LGXlm7pMUGOPIu9F/VPvW525XJRj5rhm1GGYY7Dv0VGjA0XKTfBOfvOnJVBIKo8q9XQHsNCEy0vlxbkmB7Q1jdgRMcbmnIXlfjeLm1zsMU+bluUvChqKKNtmuANqSXHNGE3WOBobzqAI415jLLD1nbdw3plmgbRrfid6Lnvo3LDN3BaxuRbIxl/PkQySskO7a3gmua+8Dk7erhweMWO3J0cgo5poRopI+h3K/G4OChj24u03jHXisA0DggDSqxzVKe5ZYLKpXSbO9dHGOJWbqoxRWZ0np0zTY5mhtnDqPbmVEz6Jlhkkd5ueG9PFqaRKTU15v1qRvTWjHg3YnvecB8e5GaY8G7Gjydc4z1moODr2Fa70Laxv3X/oVV+LVylyVwrSr3Lk5HSsphrOq0K9HiwCgXUr71hCPFYwtqFVVBV7aqnRTS+dgqQQxg3uKwd0z8PfoEsLyx42hcrO687JCeSQQxu6uFSVyHKB+Fa6ILN5rjV3Daq0yyCLWurFHgO87TzmWdzrrTUkhGBry9tA4E876s44O6nHcnwvxZI2ifG4Uc03SjjQHQFQKtfIgAYqIUq9g8XlciDVsIu+/bpBoD3FXBBC12V7+E6SRxc92JJ0Wm1HzQGD3pwaaPfqjnarSabgmeq75L/bCF5pFd/NDmmjhkVHKNoT3bJWh/MrtVNFTgqA85hI1Y9cpjPNszDO/jsRc7M4nnnlY3RvkeXUcNiiszNa6MhvKv8A1F9N1RVFj2lrhmDs0mYROMYzdTBWk7bzQnAZa6iruZ81ZzTziFy3JuEZ86mGnk4InSP3NC5SSxvujdQqWz+i6virPaWxuLWgtcQMubVA0VaURuyMvd5V7lX70GEkycM+ZNNvIarfNXtXBg4V/jnt+kLSysjsYwfNG/Rb/pGUVkD7re7RFbWij71x3eNEVp5a+TS8Kb04f23q0euE78ai4M+ag9c/JAf2mKW0ctcIqGimiOQDpJtdx+WhrYhdZaWVIHv/AG0C1WdtIXmhb6J09ZdogM1V7gB3q7HFU7y5VaSqOZV29VJ0h203nKztOchc8/LnQWf/ADHhqo3ADLRbvbaG+1b+uiENkabxaRQ9yPs3/qp/WCd+NRcG/NQ+uUPZNU16RoulxNT3aLH7IaLD7P8A7aLRDvZhx5ztww58Dd7FZ/UPz51l9b9NNt9tob7Vv66TYeSqSCL1d6n9YJ341Fwb81D65QsPJUNA0urs02P2Q0WI/wBv/toPMwVGxux7lrMPPs/qqB/EaC2N7QRsK5XCRgzLdmmCY5MeDptntdA9oP15jxDTW3hBx2hyB3MCY2Yijdw5ll9mNFkP9v8A7aJ5j5rDpwV4N0ZKt1blkstIb6LiFe9B1dAkiNHBXXWQOccDrYI0FBpELz00Yp6w36LV7XQPaDmtmcKtyNFyrAQ2lBXm2b2Y0WU/c/fR9TjdVrTV5G/csdGNFgurRVrz5YPSF4K02Q50+f8AKIOY5v2eX8hQe2KVjhkQ0qlos187+qpBLqskxruKvco2m+qbDEasaak7z5Ntnlddc3qk7Qr0krWjihbGxF7W4NHciyKzPiafRaa+K+yS/lV+WzyMbvLebSJhcqPHGmznRzbAceCZL5jxifulOkbk/Pjt/f38z67M3Vb2Y3nfzNeNruIXYNb6uC6KQj1li2o3jyFGtqVrkMHite9JxK1IIx7lhpdFILzHChCdE7EZtO8aWRNzeaIQRDVG3emWcHHrHnxk9pZ9Xi05IBxxGq7/AOp/TRdijc89wTRK3k2edjjRBjBda0UA8hlQ7wsRhv5tZMO5UaKeQuZSNxYUehLvVx0MtD2l1zEAb1dgs7Yu8m8i97i5xzJ5+8bRvW9jhUH0ghGwXnHAIRNxe7rHeVd27fJUOSq3q6anreT5Qe9G1xDA9cfr5P6vJmMYzuO5ctK3pHZD0QuUOezTsWY0Zc/uV/yGL2j3rtmfmXaM8VgRoLaVY5Ydk7qn9PJfWZR0beqN50UafgsXu8aLWmb73rGdi+0M+K1bUzxouitVeEi1tYfeaqTQ072ro3gndzPfzaF947m4qkMIHrYrBzwPuiirLJ+Z6xkauv8A+pXafArtWrVePcVmnQyDA/BOhlGI+PkKSvuRNxcUWWeMiOMUrs4LDBYyHx05LqrqrJajy1a4bJxC2xnxWt0jN6q0+7m0Gs7ctY0Z4BdPLeO4KllsfvdgtW6zgKrGeT3YINllf4rtHeK67vFdo5db4LB3xWsnROBgtMWV75c8NaKk5BMssQvSOOPeU2CPJuZ3nTlzstOGCq3UcrrsHabkWW0rK8/cteS43c391qxXu/NYtADsQstAKDg0YrqhdXmfW2DXZg/vG9cq3I5876w7rO6nDevrTxrvGp3DeuktEbOLl21/1Gkro7NM7wC1LD+Zy1bPEPcSsAwf7a2f8axEZ4xrWgid4hdLZCPVcsZTGfviivRvDhvaa6e/Yu9XB71QYLBYrp5ms9YpohLnkfdoo5h/5G10xts5bcIyLarFkR/AtayxHxC6Swu/C5a7ZY+LarVtTB62CqxzXjuNUWgVhkxb+yu7Nh5nTPDIW4vJ+SwcTwatYSP9Zy1bO0LBjPBbB+FdoV2p/Mu2P5l25/Ou3P5l1r3EArXgid+Gixiez1XVV6y2q678hQZbYr7fSGf8oSROvN0Yvb4rVcDw0Udryeg1G6fq8XcafFVknL3fcH6ohkJrvc5Ef5b/AIH/APNJc11C01Xbu/Mu0JWND+ELFjPBYwN8VXkS3gUGPfJd3HFckJWh/m3sMVQ6abFktizXWKz0VHNwefFbDxC1meC6OTD0T+yM10inWaMiERH0bVjK/wAVVsrveuSmZVxwDgnci3b13Ykqrnl7lqtAXWVoi9Jl7wOgx3xeCcz0hTTmusV1lsWSyVT5KowKutLYLRuPVf8AsUY5Yyxw2Hn6xAO0HauwiP4ivsrP+Qr7Mz/kKvMZGw77yuRnDaeZEPTqzxCw67stAxvN3FOc0UBNaaLrGlxOwKhILu7Z/Qiz26L6xDsr1m8CuW+j5eWZ6JwcEWvYWu3Hy0UxyY4OTpHbchuGm5FGXnuV/wCkZxH/AGmYuK5GyxCzw7adZ3E+VutFSVelkEPcRUrlQRLGMy3ZpoWiRnouQdZ53wS+gTj/ACrlqYyXvoq2eS73OVTESN7cfKVLacVRjS49wWs0RD7y/wATMZ3+g1clY4m2aPuzRc4kk7T5e45vKN780Yo7O0XsCXY80NkPKt781QPuu9F2CxwO8YFVEod7RtfitaMjvY6vzWpIPxCiwYDwK7By7B/5V2D/AMqws7/BdhTiVjyQ44rprZyY+6A1Vxnd4qlksrWN3lUfMabhgP6rUlNNxxCpNDXvaV2lz1gtSRruB5uC7eOMer/Ko/6XPBv8KoM8576NXRwsZ/7H4rWNf6/VleOBX2h/iu3cvtDljaJD+JYmvH/UP//EACkQAQACAQIEBwEBAQEBAAAAAAEAESExQRBRYXGBkaGxwdHwIOHxMED/2gAIAQEAAT8h/l4MsiOBZfBZcuXLly5cuXLgy5ZKQEpAQT/1AjNy5cuXLl8alSpUqVK/i5fAgMBmYIgH/wAb4dy5cvhf8LQcvjOSeyFXQ5/Knxs/mYJ/vsvzDrI5jfaWY/Jvd/KEWxXaO7TUYe6Jyim0aSjX+74C8F4XL4BwKER/qdYAW9Knmhg8sdvWdBkCpcQ3lNkzyejRfV7fYJ2dQD1JdXTdfomV5YdPPDClh7f7PSOUnqFJMs5aMmrI/ghNVvLb5soaR133B85a/VD8MR6SlhF/yosuLLl8Al0t5Pq/J5wl2W16P3eMhemg9Lx5IxTmC85iCJBLlEsx/f2/UtA/pC/UXvoCV5ccggjHQPMiQINNrxczZo6vvTfjEpdY6QEryN3EqsdJdqgXmHY64Gzzm0Sv+lixZfEIr4aBaysHtja9Rr6GIuK6WB6GgQBteavmPWXXVnKM969hqx0bkl+DQesU9cBFcF8CEIOBbLcCA5gb6u8QvdQXaU1XE0wc3OKavQR7UTKwQ8C4x/WLFiwEAVcAbw29i+V+U1UODSSyMBTYmNGXd850Om+8ZoNbiUebN5HWFzC1KAldGkn6G/dmuS57Ytl8SVCEH8VDe8nvAUHRlpBglQ8YdbpEFqHdgRuuRAtvhN5MpofnwlTCK07zWmaHizIfddD3gdcNRdtb7VFL8FsCYNnb22tkzMXAcvC3LctqOjmwY0CtjpdG3OFlUAN2W6gex0dJrxOseQRBUXJx3ebGWL/I8jzg8jzgQcZsmIlErDPrHR3qSxN0oWd0Koo6lQQhs7SxLpO1d9picUm7yZXMt/treZZGUVA6KaCas6fCqYTF1mAvzwfUp/c3rukRDty/bF3NYlZXVgWxdFbb1+JQ78UPcc5QRKSzNslbEICKWVj97rPWXb9F2V6d5QutvyJXywXWDy6JZ/HbC5vY1YefgT39ZW2k3te6F0fyFMD3ofEuLl2bQS8hv1tfeJqEft28eDbAK6y5P+R3ZSS4g3GEMJe8y/1itSVrCrq8ysoLkY35+Mzq4JwwNd7eaHNqolp+h8YcOCxv63vF7Y0QDdjBOHWDV2K0a+1TjiPDTTFfaQFNlgis83nGOjWAUWKrwlLwoKqOpeoxtlIBa7mnY3B0Miue2sSDlVVUL8I8YJSPo37S8gakKty/gyFzlC5qApPOmfoe8UFrRzYrSeUZlxeiRmg9rRqmOTWFXT5hD9dljEBTkY2ur+rt4TVXiPuczh/4S1mBIMvHN5R1/UjROm8Kbt4d9LjWs34QVwUN0Jqi/SMIrG8VAR0Kp+Zd6kcsQiYuuoVdpeWUbxFKHojygdTAHbuxKdRdYFD6xWudaYDnDgdaig2NqJatKY1vqhG8VTud2XvxwWPUreDswjZxy8ptWnkc4IL5lc13ZVKItGu4wKEuan7lwPOg9MvnE2HUcvG/7mKmVp+CZ1l6P3L7GyB0d5HdU9UftpSxGQ0PMl6UWG8aze5uTJ2roDasuHcfFiK+A5hj7RLEE0XeuspIp0jSagFTJKzbiuVdY61Nmre+YDeid7ayhy2gU5sQPECmF26QOsEjbkQvCBiQa5iZDnqaMeJWZcrTeXaUUlldd5dWbUQbnlD0qXN9XNxqVKhBBD7A5vMfENBob0PJjKruw+osDcDZh5EEnXYWyuedyBzEnt9wULesLZ5zIANxMEloQzQvYJSc+SU/TemrH9A9UBLemhGzWwpHBvb5H1g2Ml01m8CEina2pyDqt75+uUI5fKoDGujJMUpm1vfGK7Rf4LCgMtdt46+UoDjkNVsOrOgkLwBxqBCCCCCMJRlv/wBjrCVWoGznC5LUfjp5RMHRDJNhRF1c6BGd2KLV2h9snVV5zNIryZfBd7wyBaC5qMah0NCXJD3mAYG8YJbwLyYgS5jFRg/Ki3ynUn05zPgEycKgA8xfKqo7QZyWGj51sRWWKIw55m3C2D0Lz9PGMQAFewS6g38z/kqVKlQIm0uoqC8TcHGSnZgQQIGYNWXAeXXbbd4veawAPGB5fDqYggGgUOktq6yw80DqEvFetiAuXgIEwl1U7OAi4Amg5xKjBHa++J7gSb3n7R54EwUb2HvKQRKAaO2iL3Tdl4Ac+9n2I/lu9dXwLgSpUqEW2NW5KOcEMFn86zTXrKVZOZAsKRNYm++MyBm+UzYG1OTuedyuSjPfR9SBmUrDGEq5yG8PGOyC6HrNwJiXMoVUc5UyTNwHkaes169rhR831iXW6nVjwqVK4acYQOADXhCYVYZ1SjHYg3XHwF3HlvQ6V1JUIdJVC6PeVkLXOlOIIFBIG2sABYknimJFhnpWkKU6obs94xVVcKOXORhVFq6TsMR52nYfYzNUmwzEvlvAhlcLQlmWs1FVL4yaQoEXJpQzuMypSu0rSjVr6JUeAzLiNNegW+8tG9XD7GZMSV/ASsd8bXc+hDWWbLt5708AOFbo2jeFL7V6y5gASxhBS8Q8HD77P1OzBS9fnM3kzjAx8CepCRs8iFC8wZhjaeZeTwOF55NKtPlbxlEEscJMPrlp0+jAlu5GOSTEvDeADmFZm0SsqmqmZa32iQPlmWgNqoJPLrOBzKaMPufURN6QYS2MsVKnJBLsufSVxAqBsQyJh+WjLmf4sQMx6KQssMp+FzgV+/ENd35wW8Qv8mJ+TzIHsmKEGNcVfhxLmq6PaNERJaz0DJ6kwQg4MkTMdESxlUzWZ4acxj/rKACgE4Dw4lQlrz+7g4HeeQvZ4cF+KgKhFwVHSDo5z8PlD5/ymCMWv/FQRVNwh05xZWYqL81w5fpxwLuxEziDwUXBe0eW+HZLmj3IdEeaIlS4sZ2pTyZf0fjYmZl4U23XONKnX72QyoWpidrz6RKYsO8HefFhGO/dcC8IZBlbLqecdy1S+Ec9pSes2cFKrebHilT5e3wG/wB2IuAwrA7pR6saYlS4C3rDNDrEW8aDUyjinRSOgbnJDg8IVtn5j5lyTIeHT5ihtnaxnGFhVeFSxsxg5QOFq28HZ0+00O8/RbMGVT80zsj0x4DOyENVJHw2d41vM+IZTBfmuF/6cTayk5YARp4PeZcmdzmaCepMdl0CY0A7sbrlKFXLN4W6V4LMrS6HcMPvLkG32GPRBTpKTrLTXgdUFsRk/R0iT5sUkJUrlU98VH6t/ZecGo3eGp2soPQnbOhOh/AF50Z0J2wS+LgHIuddysYAMnVonzcxQ6bi/OU0Dz8UBWLwSmCVLXLrA1rQ7s1BAvUOTPA3LefEtt6puh2uPRvueDmFrIcNj8sQzQJZCDI8n4V79ornGu8rzmN7MsE1HODbeiC4BfjiToxjadGPRMsudJftAyOUEqHl7VMtY7B6Tz1KrDGFHTEyhaBPshuT/sUulcSaD9PjK5I53Lm9YHqWnly4GVwJQIazPfzTwceJM9QlnT4bXhHFOhwLoCAW0inZzgv6QbESXOACNOtwLhYxTU2DSdGOWkyaSysQqMbk1lf56cNowvohfP0nUhDHHKOzyejFsIbv2axhqoNPunV0xLDZ58RFx2jLHjXBRdGwrkOUSjzoP7zIxhNBvAx1gfqoJ6llc2aI8CvEER8BFAK2YOFa9Jk0lQBawwA+z+CLeDtZ2QjSEvK8mn5nRjrZgRIx/k4VlqVXuavo+j3jYEWT8XMc5eXrKnYxHVHjK/0kA6F/1ARpKSxh1mrSHeMunFnwdvDz1PUaM/5qGgbwwXquzA6XFUIqp5cpg9cvK6upBE4VK/jXGLPMnndiWDF95dwu0aQzrDJhQ+61+Ip9H0hs3xwl+H4zP37x6kdSOpv0Z4qhh8uPeVhvSHJwIollQ4ku71bynpyDH/cENae1sNb+naUPy+qE+VqcwRumpDZnJTKarZJTo39hskY8KjxDV5z9cjqwV9giugQCmeGa9/FDVqser5y/m8Z+1w/6mdR5xe0ujUEwD43nrFdPLvuCg++v1+5rdbrUlZmk78Qsu3tDvN5bb8XDepf3UeWX0PsyxAHV90Rs3RfCBnvO7frDdWDQRGixz94dMfakpSj1Y8am5xfMmzHiHF4DqDdgYqpH7o+2IF/qzwhiI7YKXlocg4R2JbuQWGv0ZiMDy0ZXop9YPVNEukqGwWk0Jb/ksLud58YyJ9Q9ziAx4ZjFmCk6Ud5gblOKLMR/zJ006SQJuxNDUUMLw+D4PaVUuR5PP+WYHwIeWh+J4yz0SHn+L2nplM0BvlEL6qRbpHd+CfjEd56IkdTy4Qwei4fJNF1433JQCLZ/VpOk/wAD0mnJDxExG8NUoF0axVmuaJXmuX+zE0q9V3lbvLvDr83fLWc2Dyj1ghYCvJ0fUZt0pczwpgoR/wCT1CWfMK+WsOSOtvuTVW/LDKcWdl851SCgJylKRNvLfuPqOHlZ5xxuWvOtVjk6ukuaHQGANguJzDL5gzlLzS7TwhFNjtRHem53694bf6d5s/VQbUD8mJR/Ydpu151PJ+44dOK/Q+ccNyKvpB003Nu/LgaMncRBe8xtfBNUdjU8eUJVn/0vL4R0ha5PVBcoWk8CNuNfg37qLctDMCLDWNPqUsQfZKZ96+qVavyznzsiU4jnPBjNmEPnN69O3Y8ZSgUmEduKxbjdSjSHYB4R6Hwi33S3qnxlQaBda9IvlwdkLNMTRzGtMReGOquOFXbtDzQJ215tVDD5YRG7XSkK3B3RGgfVhWYtLa8w5y/7pX6xPqmZrrO2Ii5+UT7LGuCUDBTMH5cd6x6yukqDsR4wDTzpXu8YbtvCD3MFiyJa5f4Wf1IpvRyhLaha7T/lNaFQxZt/MlgjSbwThtaGCfAvmB1MHmDhTi9LmvNmpQ6G/SVL8GY6BvFIYj9v1lSvKH7OUD5eHJCDmlILWFVBrazxbx4sV/CoxX8EcqwtMHzknwtzwzD6TUKYptHojLN52SukrpOyZw4oxjZK5DDKq3sBCLcp02OblO1cn/HxmwYDv3btpGVK4CK/gcTiMADeF7dvIJev5dxBqVRDnrpeG49ov+QgDslcGaGj/nhL9i755wRGel9ITachF8orlHp4e2dkvyluUEtBmEuB4J0dVdKJ5pefImZM/ij5Yx6YT/JNUGyWsf4r+xJUMQAI9LUPGVKlY6e0u24PBZCOZgQ+fDx+5VhfqvpmWHVHzCX3ogF5MzRdCQ8qe8RlXRX8z0sWan4Zc1TzUz/KhMe4uwJ8mn2Sxjve8xlXMa/Ujs6/FEPbf/zCJF/kJZK4V/FRipX8jFjm8ryv/wCQw9A7F6MprS5VQ6+3LKM8MrmjzIFaL6wArzDP3iij8xPaGnM1B8s0J/NvzPpGbVdWMX/NSyVX/ixUqV/AwgcUgN4Z1nrspNP8e0/MRu32qe+4jluuq4nOIy48K4VKhBz/APpX8CpUriMGHBvwvCWMqVKlSuA4YB/9jxf/AIP/2gAMAwEAAgADAAAAEOI833KVyV831yrT1vP6Rns+OpLEQGvDscoIUaDFr8CV+f3kgcrx2k1Vqb/if4bmHAHXF75QDvhDN3eX/EEheIVJWcWKtUkO7XMLV24F1ahtdv1OrVwI9ACiKkFNusVNoK0ppKXo4EKlEl5ePY124Tyvh3PEYl/ykMbQlqOx79x8b6fC88u+neQ3WGPJKafOuJ75bn2QGNZKC8ASopyhaHRZsSjQ7nIH0THno5NsJKbK7Jk8ax385XiQiHbr40ll7twZSITSR85K4xaHbXqRU7ZsG4UGmGdRlF8MMJGre4pDsOCY9viywedfmxFhgfsyTglvL3hH8fU0IzJekwhFrHdJTszp8AcwMVDgp87rRh5bJ3gqKQoD0e+L/P8A8zcdzAPRUb6xlAPJVNVP6SX/xAAnEQEAAgIABQMFAQEAAAAAAAABABEhMRBBUWFxkbHwgaHB0eEg8f/aAAgBAwEBPxD/AFUrgplSuFSuFw/xfAIEI1BOYgYN0QDaH1J0B6k5F+ZcZqKHOLpCBuLwC4QQjOqHpACtdps8rwam9YqKxhTuWUIiIK7TcOfEqEXBp756QxuxHp6y+9Ou8Blb32h84lOIXgrgxRagtLEXZAKjZOEOICKt6p15/MvHMydr+L01HuzbXLEUME+fS4jWZ5nSGBpUW4kE6LljdEs6pgPabyKKYTcRqjcjCxpmsQhZZeVQvjGmy+vzEV7APXxCsnMu26qIrZblmH2RWNHC5gHJOW9IyxqIuoLozUtdRepGRNFpBXSWC1nxL7n2fuUyxAthV0VW4EZVL0Y6sgfDcemVUIO4BqWQZlwMiMGCg7qDMzahD6Qwex7kFDx7EY3wGrihQRxE5RBdwswwWzDxm8rgBUICLg0eSUvxPZmXr9iI33gCqP8AhAtVAhUDuCMkQoG2NU0zLGRy5HDAup+JQLofiOF2WjQt4LxgmLDm5RLSNXnG3CnmiqkjtkiksS7FjCwjlQj1lKuCzoLjUFMqPMBylQZQW0Rq5jtxy0PrEaxd5gGHoxDANxui32i7kO2P7Bcu5qoINMcyQHmS941LK3adlnAIjkCDTZFHM944vjn3lDcqaiMeURDZD54aiqmCVwOQMzMOHvAax6TygusdIP0nOy7ZPTczeXURUUl1Cr+4/gm+X1cHz6Tlg8E1Yg9U2BLmiWnSCPBjDLH7fOXmCauPyuPQvSYbXpDxwTTAGYa1wbteX7mwywS3UqkwwhysPh/vvDtfSBNWwh9jbs/PvGMnlnRft+4+X2Jfo+v8levugf8AUN2et+86U8le0R532YpvP0C/vj2iRn84/f4gl9TExl30/cck5k/P5lQkgdPM5Y7wDm9f5DqH1ueT0I0rp7M8cSEXKVdQUuREix2Q5/3j2gNfefxEkUZsmynpjL51XrLel2+Zhff8moRZdwOFQq8yzFR+v/JQyjDDYrOkx+T55j08t0epFRpthzmA2zmx5i2UXhzonConAZRFIau54fCcOWAfynJIu0UZVzq/7qEUUUgoqLFGJwB/j//EACgRAQACAgECBQUBAQEAAAAAAAEAESExQRBRYZHB0fBxgaGx4SDxMP/aAAgBAgEBPxDrcuXLly5cuXBgwYf6WLLlxYVbqE7orgluamuT9BjPoH2mBuvrj9y2O5VG71Ztyoq/wsWXAMsB4Hd9D1fzFWyd3Plx+I7h9+IG7PwTWxAdRM1HXDR9ISwrqkRtkUS4sRCLdQLaFdjHzM4g/uHjN4QxR0IL62AKgKgzBSmM2vHl5wuIx0RTKmA7E2jXPeNyjXz9RZWoGbuBU3m5pMdIdTUT5EF7+0tcBwTJjTAio3hXSh3MQbIqWiiTTAZM2kgUVKlG4ucA4lQtHgSzUPPpv3jRllViC9zYUoysTDO5YtSpyzArfGjx7sReH5gzQxAWxr0DoZtgGkGElMQRr0gJluXkrKNlAy7uYEcDoy/Pm4IRUHSUVlTvmMBsyt2J9X9IvgUHUqGYRLKhu4nQSwsjoiHO1/WfSHEuURlbM4aBz39QBmcMknM8IgvHQBMlFW9Roq+lmHu+sOsxLqZ0KINwUggDUdXTKV0QBBuFiEX9IFQOioRb6WbiMr2blLELJAMShuEWVGWExkuYaHEMmJUdWGjO0xBRrBMtehYO/D6S/ao5ll4ikI1O6pxsvD2mfZ7j17THKCH30/Plx8xNGx8c/wAmkVG7ls4Xd0Ja1DiBBAFMAN/14+8e3YhUbdIpbIEKZa52zt/IYZVrw8frFk9vTDeSC6ZwDdnz5cA6mBA6Eeoh1D4HhHV585TtE9o7RPvMdQeOH2iVtdj6d4MQEEa+yHqy7hB4e/8AZ3B9WOUx3ECxTTDpLtvw8ffoCCGVvqPb5zEtzfhF/wDEOSvOPdPN9pw1/cmNNRFYjDW57nvMwV3fQ9fLvBGDECrJBRqoVG5wwfvD7+ftKUEOYI2vt4kIE+c4RPoIqZ8xv/ERplfV/PGKF4c/8ipxcrX4B/cTYnwb9n9xymfnA/HpLI+vn/biTFe0v3/EvMuJSUqppEsiGIiZbkae/wA3C6j9+JpmIMo2D3lz7P7BN/h/YZkCcABnxbZQCyUV89tsygqAlMOiRJThG0qq6fmyJ4v1NQBuyA5Ic0O/EuEwyvz9ptn6uCZ+o7e5zBKNQgIf4SPQZHYjN1T5T1SgNgztE3iH2nMX4P0X+ZryUQgP/CpRERECMCAQYCAlEf8AH//EACcQAQACAgEDBAMBAQEBAAAAAAEAESExQVFhcRCBkaGxwfDR4SDx/9oACAEBAAE/EBhmDOIkHog5j1vQIYMQxSBKREpAREpKSkpAQbgIFCAoNOoiNPqEP/AwYMO3p3xjPMZcY+m+gqK3MrFMHL1L9JeWPRSTNwaYO4KF3ctEcegoTuU3GGE8+rBgwYALdRXBgjfcYRG0Y0l3AYJgnE3kogpR5J9GBFVqj+5ABpOHKF7F35h6v9VxKwQ2F+bRQA8o+ARVWFkUcRZxBRI61HSKbS4fMjF+IGzY32mLhbYiYaSxLGz0WLBgygZluDUsi+gvoszKxXiI7KOsG8eK9Ry9gywV7F4Mq+wQpg0pO93PggQw0YnsVEXa2wXMIi0XNYjSPHJPi7iIUEAUWLD8AQWW5Lh8gfUNQrn2FwL7mQeVnruEPyi2JpDyByTUqKiBsCBUfVvX78QQXFKK/IvzBsW101BZCuk9wUwBAFHZdRNfvzHlYRdEStYjYsl+lwZhq/QfSvoXcRiIxOiFLBzlv4x3jZ0PHcOPeoMK2w7cNHdt0HcMc4MPyV4KITlm4mQvkdxk0aR+yfZSwZ4MN8p8CJbL/wAQQ+pW7AHqEG8x13KIzzMLBtmBPchReoK47WD2ZUXXxA5VqWHm3qYe/iCC6XmiBWSaa+ZQ3hZOH2gyjqtYwIByJClZRvWCwuh2ee/mI5hLECmmNGPS4tEzeoMLDLHeIFYDRPQCBf8AG8ojqV5WI3ajhnRoRzwbYBwZBZ7H5PtUosqsQJ2rtuhZPBMz5AZ+/wCQtEIfkM8XgOxUZzFPMtLYIWFx6DYl4jlkeCWn8F5cr5VlilJeeIkhSmIr7QsW13bEKCqhotcytcxPFoH2ks2Lrunh9mpldEafMqtqULKr0GFLPQbq4BanAB1inIM0aUN+CPVanfYMRYmSj5xHVdB3YK6TuKmheqafoKMbqtX+d9ErKQfqHZ1edBFpKGBbVcBCxLdmD3f0OzNw6zTt2OxiObimXGCGUGYZcy3RLK4lVYlSMZ/hOKJdRcYDq4yLj2QReXBKKqLC9XiPfMeTgL2ABxeRRe81EdLhHLVeDfNvaLPRahNukwqpkNSluqgXMx3iDFwKhGkRHweHMu+YmnlGtg9c11gKS2lNeV0YWtDzUzLQremAm7Lz2le+V4lnCDdHBEZjhQsaM6PPG5QXNsD2rYlg3s1dGF1JlpdBoNq+7AFcgD/hHXnfQmBNYzhe67rg5mRhzHiv3ODgIgzLd/8AhwZx5n/EoprL4S4sMTsy+AVMbE3kNG18EJCi4EZ8TCkR5aT5GO5lbAjhf5cz+pZyOoyyChjkS2R1DcC0KKqsacYmOpAiDWARvNHa4dHvp5TkdAsv8CJHp9CwaJeJj0/aVXiYcRTAUuhcDs8Cqabx1VM3cEKBDJTgGUu61K4gnvMBrkYuXKFC5DYbVywFuBKDUU1QNA0AQXYAqrohuglIU5rWZTZjPDBtq9m6u3iBnmBU1SXjEOoTlqIVGxUzInJYtV+sQSQARdq0NGsa79JZOc6nmoK9sXeXcZRb9MeIYyojoOtPvUHeDdVLVZ0xb+Es3/eMQMlWgn0QenPH5iLFy0y90Te1YRnpShCbmwnzpn2CGgtVV3K3A9F3M9nAGvCWyJG4es+wC8kzxrUw1Vt0lzzAS28meNwdDBGgvhJc3sNARMGgVWDjFzfxEMDXrwskKbIloEbvA+wMB07KZYFlbFbYvA7iZUqKUEFAHTCTBkSFHmgwmcbrEyQC7ORkdn5LhMCxuyKwEo7xN9F1IK7ilM7txMjJEBgQ0HJ5uXVfaAgFjsCXG60jgFWZMMLhTdGWZGCghFp5YOeoS8XamLiwxqVzusTSCZ5KbVuHQbMWS35t4A00dVquIjzLfQzgpZZew7Ba8EJTQgPeVnk33GolMG0oI67+A+dTyLDvwpGqI4/VuAULWV+UgUv/AIeCw0bGKvy1EoAKRyJHoO0Sn7jfvh1J5k6M4TScJiKNRgstdPUSpm/cXjfg5eOkCFsciWS6hHQcQvpHGapTS7LbtxqPBoMFUCAHD1I43liCKlBQcdeesvzBWsDQ8FjCxmszXyNK32IIihaKDJ3lleGLbi3akAE1a76QPDQXgbGeebM/MvXGF3gDSssm3mO1s4cRe7eQDs5xDjOw4MXQ4GavrLwOaRFqDj32krn8phylMATWDPeVoTes6nJa6do5qQHtzWRRKCuBXZKx4CgZzHa82N46S2dtqFUF0XQBbl5j6LmQQsJoOQ0cbcbALFtZ5+8nK/RiXcKBjNqYlpai6f259oHeKeNaei/YUROTK9nu5gvWF85gINbHF7mYhWOE9ehiflj33Bkjpit2a94G1Frb7jySvN1MdwPJ1WH7hrPhF26dtjhj2m+IVJTyR3hGybq4Bw+0FMGeetQeBZTJvM8or+Z5gz2lAt3HFgOwsL0AlpWdxKbMIUjGYlqAdR6TAOxrqaTsyvkfTRbBorR7S/Ku0WArZ0YOIRh0FZKZt5zjvVxjcQeqgFrV9AhJZ9qqrkLlfPQzEdjYNgCocUWrRk7y0g5WFWbWK4uKFARfdGLHp0iV9Tdaes2e0Hy0czvCKW2eUy+wYCONuQz6W/Lo5a2jeyUp0X9jg4CECEEkpFnElxqnAOx9W6dWOlQpW8A6g4eRmf3EnHp7tJ77CLVZuAaScIzkawi7oa95YQ6D4s2dmHJtAVwAPzFq0W6jWY5Zrgj4OlePvEyh7CUTu8+0YMTdX5So2wZaUs9pUuqp8pOnGzfugRHDxfaUJLAN+jAy0aD7T+hAqPYgV7ShUoYIKVQJwW3tzqCm4AGNgdUGrBnk3D2YdkALBFFPXJHFUEizunI4cJ3PV1nEJ1FadR2eXyOI6MwbnfzNFvWZlDndrB/l2uWVAhFkT0O1LzUsrEEtQ8hYF2fUeOunsPcLTPr9HvFOKITvhK+TBIkaa1nROfMPo0CkJAB5NnXiOEQY6i4J01iKiLYrLKLzWSKuz0ZentHItNpb5JsFvq+Bg1HylXDVhogIO6I/Ex8Ku6qvvH5ttYLpGQQt1hZbqVkBjMl5lV4/LD1vUU3kDyq711jCBsjA1soz1EcI9GXE0gEhoBg5l1hW+LNgThW3dVKniYUGlC26F3VOL9LXnFOD+4PghdgAwXrwf5HPr8cXV7iUdnd9BBB6EgnCCFIti3WdXEJEBDM0YsRybxBuHMSINRMZdFxnSi5j8ALTs7wxBrxDD5GnyQI7RNKoz4jjRAxasfI8yxvVZbZlfBh7yr9guo6ghVGBltl6TN1FWusKlUEd9iAD0M2owYoG0tB8zzq1AF7qD0LirlhTT5+oRcosEMpEtLqiNPOYouOjUKMtKNFp2jNnoWrn/nE3Bjq+TSmv2+ebuwRyFo8K8pMBigxCThD0m2mX1Taowd2NeiZ/X88nqhL21pLMncjWQ7RJAOwd5k1O7HWC6Ck2DY+zEoLBuaz2iPiVd0s1YfzvvE4WGo1VbxFcYIUSzBXK9OI1ed25qBgEEhb7viVEOW2OJK6wE+WpXSvTdA3sVxi8D8h9oj2p3ClXyeREpuhylr8rMlif+AGa64jhaND5OZBEl9YvS5TUgDK00d5ilpkGv9qq4laDkzYmRhCPEvpyo6ZpRsj2uRTL9JnUBOVCgFAIZ50CxMgxuucMlL7MGO0pf546YpS4YEdTaFeYObbEIOrwHdomRwi3mVTXtLpWLXqP5cxNJ1wFFmjeTiUcS+4lwNrNK0HEoIZTlAWFYYaQRthZVAJkPYDnzLIxDMKa6CvqK5FEBW1BIQMuiUMtEClX+wBZ+I2vELS/2zCpFjCQJUA45dE8L5h6FZYrHdgr2XnR2ehqngvrMdI47c6nuBKQPRHSDXHHm4pUXu0Kpvz2hHiwSttv+Q+XG/hvMH+IylCRVeKAVgb7iHwiIWr3YN1jz2hADmGLYOKFcnSjHVXmLNFQDF5o4/OQAYVgsR2JyQytcOXk7M1HCJpIGpc1eYeqolwexcdDFEEDLDVErWi4pWCTnuFu85b8QdrWACvbXL8wxJX7WMFsU1B4qCBmXnESksD62D8JdM695ZPZiLUc4jDH0upLJwT9kQJAVQBQHgqE+Yma6j0LqkIC70YYitiYtRwXnvK0momJf05aef3R/YeUKzxLqcRRKwMAaac00h3xLJTtKH6bV6CSjlCrdm7vPYgIepc70dkOIqWU5ZXtAYX3blw6COQMaGqh3XDcNh3gJHH9v9gFgwNGEa8S8uohxFPQHWjHnH9ykMzkeH5iu9YBZ3FEpVcSt8yjbEfSVumRbWa10iz9fyIFxzNRZj9yJOISiOy4xIlUwqBzW4yvWLYy5qZHWPsok4blYXCr8VKnwvEq5lEHCrwFuIcIJEVs/wCTNJdqxzCjzKdIZohxMwyhFnWAwby/cP1HrmEz5q/DBMpmIuA7KhsvEDd/GqOqAh3LDmoVsLMaelf2vsYzU2cJyRDwvzE4NLDvwdmeFjiHSiDAIXhULo5MlvaLeeblUr8xNSMNiKGZ3VauhTmbaPHaI6i3iDUKidHcL6zsJWFmWwCL81H3CNXaipa6puEwObEVNhlGWDFCO1ysC4ArMpnuFKYKU8tSsXjlLg1pHaG4IjMpSs6C1h7q8OVv8JcjGAuuixOROR5I4VtCaU2k1S4zE8lS7dLwXzRLXUG8lnMKeHYyCg6oUeA8zDBw/MYvW3oHkAi5xTHZlxqpW7tTIFl4s3UJ6DVotkGrVxHoQd1UE8RaYg7GULOspWKABaxk4p69MPJkvgcSpRrKLbCpmKBF3IB4iVE594Ce8R6TVME0zbJ9ovm8wcyszCGCHlfwD4hbqqj2q9kPYi63HcBpPmIYlkFnEPrRoAtYEIEwNpMN6jUxObQ8eWt3AhHrksgKngiF4ohFitBgdbuC31GNCg6gFzyvaX8ohCjHZihqpd4jLUV1CMDMlJb2xG2VLMCWmdlRQUl1c+AbfaEgyqQBLQaVXuqAWtpbeLBR4HmDWg4gmChCK6Fqsx04i3HKGotqNi5aGHqmCE8ONsGg6W9Ik5iDthvtK5jpGWkU6nJg/CxbXvJgpY8LA9HbutTwEuoIgo6xmYhbGiHXvw0IALvXmWsv5jXlJ5uB0J2fniZhsBVnsNfUsUeCH5Kfpi6jf1bPcjgpNpcIKEPcM6RMEJFKs1aYSqNr8Jj7ghSNl17U/Mwjhr7Q2w2oXAB9QHJ+YEuxNrk/DyPDLwNpMK48jSdTxLjiUMB8zfoVVvjftD9ai7puV9QaSqHhVW7uX2mbBDCbJixWXAOuXtv4Q3/ZOqqWIlPYXZHZABKRpJToy1yDq1o8we2HrkALy0X1viDtBryKCCsI3BZfzN9BbuX1pLghYr8FX5NMe0Np5f49pUv6x7QiIdAauACDuNhueXj8zt90Vfl5jmn4j1q41t13YWYR4FjO5OFfhHTeZel51/K3Qw9GniXYnRBWuz9I6SEaRNMHPgQrBZdGV5ic4Vc7gKC/NxWarojyzLMTMrE0hKkl7bc9wu/p7IPEyzU6Rlj5xT0TpDRj5S68frMO4oCzoA7NHzyw2oin/FGj/sxwcsuGZ5qHQZ00wppL74nFKRDlI1Zhl0pCxhi5Hl8+3eVydFRQBuIUZvjtP9lBEYFdRLXyyvX4IFLH84gDp94BAUVODF7cDk4/V9mHkSsGH4dl33zyzKkpgglEDET0UQTMMlcdRsTisR6LpS3SnDluHouehjrG0ZoPDnyeO0WuC/EW5feufaACHB7X+00p4ZlTaPaoniY6PcghyWzBxHiFRgUjpjELyN6dPaF8L46OvvFtmWopXUO2U6L7xP8AwxGhap1Y78JfyxBpF/vmfRQ/7n15r+4h0nCJYkaginYopfXfxHFzr89yf/Qp6zJ6CegwiYlZgZgsEv8AuPcF9k+XwxcCxtNHzArBYxQJfGl+SWQ8Qv7Zk/znRRbXLay3H+oIQRpoN+mKyn8ga9h+4yg6aL8n3BQUdr92fiYOIY3FwJS2Bk7LT9SgAUBQRbwS51KhXAbvREORxWPLo+YgAOB3wKPtiDfuh8wD9xwtXeZ+WZ5Tmv4Sbix0aCQqeFCAF/8ADIQ7Hwo/hlDmRsH/ALHMVWLD+UfeTmWNNgGX8JP2bPQIEMIMRhAJY7LlCsMpg6ZeIXbYp8Au1oX7dxQT6gv5Yg0HQo+DEcL+tf7cF0e0/UtbrrZ/E/r/ANThI8QH39j9Qh1Gb8GHnYCfgr7QLQDZai+cD7hC9BpeP1jK2Og8pFBxGnifmZCWZdQYVfLk7v1uPN7MXw+N/aPPfa+Fv4lG8x9j/wDCJJXQge6T6igI8A/QjLO0P7jaAq161/2VXx4/erf7iFp/t3iQyOt9MSvSPAnykE8bcsbuuClMNPWbOKekTMqYI6juA/OTazQHlgQir4TGHpWD0OSGdSaGl99dXB0AgN3uOXDHcH2iuCThh8TLo+J2wfH/AGdUe6Qxz8MxHVd4CU10nMtDBSOew9TzHZtotXg6eNQ6nvmjvOniKjw/MAZ4jzh4Fq/Dwd9vEA2fLp71od2EdY7jO5+ocpOcp/DRDQQCUiYrVbPsl9SmKCpa7QcqJDqNsEQP+Tkv7ZU4HwVC/wCos1HuRAX8MTHbQZP3rq9w8QWpvRaX8H8+YyswGo6mDNT3JvN5TnsW6QnQYwq3HYdD3cy1XDYV+LuEoU/6Gg+5fnQ0h+VfqOoVwq+giDUuv90/DEb+VlOX+/tPq0D8JGSu5s/pfiPTqP6CX5mhIKZ8L+0KK/8AoCSasx1JjuoOSRSjs7RRVIB73MChLLg6QukHOz4de7REAPZkPcu38Q01Gk38GovfHBD8HL4meaS92Uav1KB/nKR9oMMC4B2w5+EZKTO6RXzNWHT8AYCOs3X5YTR1kf0D8yiHG6ge7fiPaEmP6kfF8QIopVLYkUb3we3u48WjwJrnP+zT3IE4jBgSiS1qKBVcKF28RNAgHkKwFAAHYiiloCyqMBVpqI2S62fgIp+bfkxyl4L+SbT+Y0ReS+4/cNQfLgrivZQEzz+tsOrpi8+YV0I7bP5ZHEdcT4kYAPfYsvS1gSNMATOuMXinuztRpFdBtdmAGt8QVEZQJ/Mug1tD+EA0ef8AJVCF1HtU4Pdz0GDTRV0U8D4HiJkiwtvKl/cciQ2KrrQE5j/Hii/ruKjJuWcNWVss+8OGB7v3BP7DyRAy8sgR8v8AqSDFfzRm4bHeMJ8BLldqWoqy1TUXWPX+VUqtN7p4i4D0ClDSPqHXAXUgg/b8zir5Z/qBOD7AP1Nt7NI/dZMEN78ygoFis93jv6Is4lOj4gS0+GI18UpR1vYv5KYkWXonw/7GBGLyl5we58xOKXNqCQdJZu6vDxLmS1lNeNfNz3XYHwVBhkst+W/uPW7iBBed1fNyx4CXIZA2F9W3xE9o7D7sHtEGk6tf6JZUDwQfUXIhgWEPAS8krNQvQXCy8/kct9BCwLR5KgjX1A/RKaw++BMp4D+p+wIS/TUguKe8U0Wo8vqFIymcByQPSA6QHZG1osY0aVcfpyHRy4qcD3kfJwncs9IKNkUcRZxFDqXjIsGEYZh8PD07wj04hJZO0GuPjF+4jvO7fuGL1ZD3lgPesSluy0YfA6n5l3iWcRXMZ8ygovuoKqpB08+3R38Syq23tc3D4miIoeW/5iNXCTaVur7XLXU2OOf2BGmAhJXSmF4x3Z2JvqGUeDRn0qNioF69NQO0I8kEjxtZ6woXlFD7iu113JsTdQrquhfNPmNTXLh7MebUcjsyviJNViFeHxPB8Rvw+I9r4g1qdiUOImtRUAc3QqHehmnAA0WjwfdsZNQJwoTVeajzwe9QJeLQ7LoO+u8IRGCD5R2V5RDiPoggTE9AgVLMkSVmOrajtXaPgNQjyCB8zMrwKD1XNdxZYiIzCCo2dX3R7pHe4R9mBI6mrsI+CEABX0lt+VdiBMHIXwHJ7jN67g+VtXvUbTjvtCSvfoBYt0ioEeiD8oGsLg2yzP8AI/FzDiI4Y32Icus8L7z81OoF0xfRXHsTVC4oR5CzwL3jFWthHVXLFbmVMwLhGC2JE9avHosWVjT1JhRKVD0MrPMPuqAybAAfMbCAvOMSiMcxEIGxHIwbRKqC7c/lCedALey/QzNtDB14QZbkuvhgPlcdWG/9ukBv8/Qp9y+p+rvzUsLXf9JjzW/jpLqC/wB9Ju15R+YoULr+bYxH3u/AqYSJgW+7LKg/s53yxHAlBlHwn2xRXY34i/e4xS8R3mOZuFyvQtdo0MRIwEqBApmV5jDFVCEHErhtMezhAz3J/kK9qlQVzafYfcHDvk09yz7goK//ACBgb/ky2w04+8Tv7y0t7hPqFxnKw96vqL6yTPg/ay8HbtL3T6JlcBF8gT4Ee9brK8dIixyjn0CB6FyrEAKDEYkSVAgetuSLHUZtElYhKCIQnM5yc4hpKPWFmE/muEAg/hmUmG8n+Yenvg/BDkOeEz6Y6XuUX3G9k5CLbzFcTMYpm0FURmO4ACgoiRlRgQJXqRDuMripeXgpVYgpEItRL3BVhlXMvW43WKeYsaxUtUvLdJdl+kVdQJuaA9H1YkD1P/PEfTjX/g1CDBYrLY30ZpDfqehD/wAp6pP/2Q==">
+    </div>
+  </header>
+  <section class="lib wrap">
+    <h2>Tủ truyện</h2>
+    <p class="note">Hai truyện ngắn mẫu do Claude viết để thử. Bạn có thể dán thêm truyện của mình.</p>
+    <div class="grid" id="books"></div>
+    <div class="vbox" id="vbox"></div>
+  </section>
+</main>
+
+<div id="reader" class="reader" hidden>
+  <div class="top"><div class="wrap">
+    <button class="ib" id="back" aria-label="Về tủ truyện"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <h1 id="rtitle"></h1>
+    <button class="ib" id="openCh" aria-label="Danh sách chương"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg></button>
+    <button class="ib" id="openSet" aria-label="Tuỳ chỉnh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2.5"/><circle cx="10" cy="17" r="2.5"/></svg></button>
+  </div></div>
+  <article class="text" id="text"></article>
+  <div class="player"><div class="wrap">
+    <div class="pinfo"><span id="pwhere"></span><span id="ptimer"></span></div>
+    <input type="range" class="seek" id="seek" min="0" max="0" step="1" value="0" aria-label="Tua đến câu">
+    <div class="ctl">
+      <button class="ib aa" id="fsBtn" aria-label="Cỡ chữ">Aa</button>
+      <button class="ib" id="prevCh" aria-label="Chương trước"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
+      <button class="ib" id="prevS" aria-label="Câu trước"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 6l-6 6 6 6M19 6l-6 6 6 6"/></svg></button>
+      <button class="play" id="play" aria-label="Nghe"><svg id="icoPlay" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg><svg id="icoPause" viewBox="0 0 24 24" fill="currentColor" hidden><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg></button>
+      <button class="ib" id="nextS" aria-label="Câu sau"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 6l6 6-6 6M5 6l6 6-6 6"/></svg></button>
+      <button class="ib" id="nextCh" aria-label="Chương sau"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
+      <button class="rate" id="rateBtn" aria-label="Tốc độ đọc">1.0×</button>
+    </div>
+  </div></div>
+  <div class="pop" id="fsPop" hidden role="dialog" aria-label="Cỡ chữ">
+    <div class="ph"><span>Cỡ chữ</span><b id="fsPopVal"></b></div>
+    <div class="stp"><button class="chip" id="fsMinus" aria-label="Chữ nhỏ hơn">A−</button><input type="range" id="fsR2" min="12" max="40" step="1" aria-label="Cỡ chữ"><button class="chip" id="fsPlus" aria-label="Chữ to hơn">A+</button></div>
+  </div>
+  <div class="pop" id="ratePop" hidden role="dialog" aria-label="Tốc độ đọc">
+    <div class="ph"><span>Tốc độ đọc</span><b id="ratePopVal"></b></div>
+    <div class="stp"><button class="chip" id="rMinus" aria-label="Chậm hơn">−</button><input type="range" id="rate2" min="0.5" max="2.5" step="0.05" aria-label="Tốc độ đọc"><button class="chip" id="rPlus" aria-label="Nhanh hơn">+</button></div>
+    <div class="seg" id="ratePre" style="margin-top:6px"></div>
+    <p class="hint">Kéo thanh hoặc bấm − và + để chỉnh từng nấc 0.05.</p>
+  </div>
+</div>
+
+<div class="shade" id="shade" hidden></div>
+
+<div class="sheet" id="setSheet" hidden role="dialog" aria-label="Tuỳ chỉnh"><div>
+  <div class="grab"></div>
+  <h3>Tuỳ chỉnh <button class="ib" data-close aria-label="Đóng"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></h3>
+  <div class="row"><label for="fsR">Cỡ chữ <span class="val" id="fsVal"></span></label><input type="range" id="fsR" min="12" max="40" step="1"></div>
+  <div class="row"><label for="lhR">Giãn dòng <span class="val" id="lhVal"></span></label><input type="range" id="lhR" min="1.2" max="2.6" step="0.05"></div>
+  <div class="row"><label for="lsR">Giãn chữ <span class="val" id="lsVal"></span></label><input type="range" id="lsR" min="0" max="0.15" step="0.005"></div>
+  <div class="row"><span class="lb">Nền</span><div class="seg" id="themes"></div></div>
+  <div class="row"><label for="rate">Tốc độ đọc <span class="val" id="rateVal"></span></label><input type="range" id="rate" min="0.5" max="2.5" step="0.05"></div>
+  <div class="row"><span class="lb">Bộ đọc</span><div class="seg" id="engines"></div></div>
+  <div class="row" id="piperBox">
+    <p class="pstat" id="pStatus"></p>
+    <div class="plist" id="plist"></div>
+    <div class="seg"><label class="chip" for="pFiles">Thêm giọng từ file</label><input type="file" id="pFiles" class="vh" multiple></div>
+    <p class="hint">Giọng Piper (thử nghiệm): 3 giọng Ngọc Huyền mới, Ngọc Huyền và Huyền Ngọc có sẵn, bấm Tải về máy ở giọng muốn nghe (khoảng 61 MB mỗi giọng, nên dùng Wi‑Fi). Giọng được lưu trong trình duyệt nên mỗi giọng chỉ tải một lần. Lần nghe đầu, trang tải thêm bộ đọc khoảng 35 MB. Giọng Piper khác thì bấm Thêm giọng từ file và chọn cả file .onnx lẫn .onnx.json.</p>
+  </div>
+  <div class="row" id="voiceRow"><label for="voice">Giọng đọc</label><select id="voice"></select>
+    <p class="hint" id="voiceHint"></p>
+    <div class="seg" style="margin-top:10px"><button class="chip" id="testVoice">Nghe thử giọng</button></div></div>
+  <div class="row"><span class="lb">Tự tắt sau</span><div class="seg" id="timers"></div>
+    <div class="chfind" id="tmBox" hidden style="margin-top:10px"><input type="number" id="tmMin" min="1" max="720" inputmode="numeric" placeholder="Số phút, ví dụ 45" aria-label="Số phút tự tắt"><button class="chip on" id="tmOk">Đặt</button></div></div>
+  <div class="row"><span class="lb">Lọc chữ thừa trong truyện</span>
+    <div class="seg"><button class="chip" id="fAd">Tự bỏ dòng QUẢNG CÁO</button></div>
+    <div class="flist" id="fList"></div>
+    <div class="chfind"><input type="text" id="fText" placeholder="Chữ hoặc dòng cần lọc" autocomplete="off" aria-label="Chữ cần lọc"></div>
+    <div class="seg" style="margin-top:8px"><select id="fMode" aria-label="Cách lọc" style="flex:1 1 160px;width:auto"><option value="has">Ẩn cả dòng có chữ này</option><option value="cut">Chỉ xoá chữ này</option><option value="eq">Ẩn dòng giống hệt</option></select><select id="fScope" aria-label="Lọc ở đâu" style="flex:1 1 120px;width:auto"><option value="st">Cả truyện này</option><option value="g">Mọi truyện</option></select><button class="chip on" id="fAdd">Thêm</button></div>
+    <p class="hint">Lọc áp dụng cho mọi chương, cả khi đọc to. Muốn lọc nhanh thì giữ ngón tay lên dòng đó trong truyện.</p></div>
+  <div class="row"><span class="lb">Sao lưu thư viện</span>
+    <div class="seg"><button class="chip" id="bkSave">Sao lưu ra file</button><label class="chip" for="bkFile">Khôi phục từ file</label><input type="file" id="bkFile" class="vh"></div>
+    <p class="hint" id="bkHint">Lưu mọi truyện, chỗ đang đọc, bộ lọc và cài đặt vào một file trong thư mục Tải xuống (Download). Cài lại app thì bấm Khôi phục từ file để lấy lại hết, không phải nạp truyện lại. Giọng Piper không nằm trong file, cần tải lại.</p></div>
+  <div class="row" id="hidRow" hidden><span class="lb">Truyện mẫu đã xoá</span><p class="hint" id="hidInfo" style="margin:0 0 8px"></p><div class="seg"><button class="chip" id="hidBack">Hiện lại truyện mẫu</button></div></div>
+</div></div>
+
+<div class="sheet" id="chSheet" hidden role="dialog" aria-label="Danh sách chương"><div>
+  <div class="grab"></div>
+  <h3>Chương <button class="ib" data-close aria-label="Đóng"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></h3>
+  <div class="chfind"><input type="text" id="chq" placeholder="Gõ số chương hoặc tên chương" inputmode="search" enterkeyhint="go" autocomplete="off" aria-label="Tìm chương"><button class="chip on" id="chGo">Đến</button></div>
+  <p class="hint" id="chInfo" style="margin:0 0 8px"></p>
+  <div class="chlist" id="chlist"></div>
+</div></div>
+
+<div class="sheet" id="addSheet" hidden role="dialog" aria-label="Thêm truyện"><div>
+  <div class="grab"></div>
+  <h3>Thêm truyện của bạn <button class="ib" data-close aria-label="Đóng"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></h3>
+  <div class="row"><span class="lb">Kho trên Drive</span>
+    <div class="seg"><button class="chip on" id="khoOpen">Mở kho trên Drive</button></div>
+    <p class="hint">Truyện và giọng đọc bạn đẩy lên từ app Kho truyện trên máy tính.</p></div>
+  <div class="row"><span class="lb">Mở file trên máy</span>
+    <div class="seg"><label class="chip on" for="addFile">Chọn file truyện</label><label class="chip" for="bkFile">Khôi phục từ file sao lưu</label><input type="file" id="addFile" class="vh" accept=".txt,.epub,.pdf,.mobi,.prc,.azw,.azw3,.pdb,text/plain,application/epub+zip,application/pdf,application/x-mobipocket-ebook"></div>
+    <p class="hint" id="addFileHint">Mở được file TXT, EPUB, PDF, MOBI, PRC và AZW3 không có khoá bản quyền (DRM). Trang tự lấy tên truyện và chia chương. Chương nhận theo những dòng bắt đầu bằng Chương, Hồi, Phần, Quyển hoặc Chapter.</p></div>
+  <p class="hint" style="margin:0 0 6px">Hoặc dán chữ vào đây:</p>
+  <div class="row"><label for="addTitle">Tên truyện</label><input type="text" id="addTitle" placeholder="Ví dụ: Truyện của tôi"></div>
+  <div class="row"><label for="addText">Nội dung</label><textarea id="addText" placeholder="Dán nội dung truyện vào đây. Dòng bắt đầu bằng &quot;Chương&quot; sẽ được tách thành chương mới."></textarea>
+    <p class="hint">Truyện chỉ lưu trên máy này.</p></div>
+  <button class="btn" id="addSave">Lưu vào tủ truyện</button>
+</div></div>
+
+<div class="sheet" id="lineSheet" hidden role="dialog" aria-label="Lọc dòng này"><div>
+  <div class="grab"></div>
+  <h3>Lọc dòng này <button class="ib" data-close aria-label="Đóng"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></h3>
+  <p class="lq" id="lineQ"></p>
+  <div class="row"><span class="lb">Lọc ở</span><div class="seg" id="lineScope"><button class="chip on" data-sc="st">Cả truyện này</button><button class="chip" data-sc="g">Mọi truyện</button></div></div>
+  <div class="stack"><button class="btn" id="lineEq">Ẩn dòng này ở mọi chương</button></div>
+  <div class="row" style="margin-top:16px"><label for="lineTxt">Hoặc chỉ lấy phần chữ quảng cáo (xoá bớt chữ thừa trong ô)</label><input type="text" id="lineTxt" autocomplete="off"></div>
+  <div class="stack"><button class="btn alt" id="lineHas">Ẩn mọi dòng có chữ trong ô</button><button class="btn alt" id="lineCut">Chỉ xoá chữ trong ô, giữ phần còn lại</button></div>
+</div></div>
+
+<div class="sheet" id="khoSheet" hidden role="dialog" aria-label="Kho trên Drive"><div>
+  <div class="grab"></div>
+  <h3>Kho trên Drive <button class="ib" data-close aria-label="Đóng"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></h3>
+  <div class="row" id="khoSet"><label for="khoCode">Mã kết nối</label><input type="text" id="khoCode" placeholder="Dán mã bắt đầu bằng KHO1." autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div class="seg" style="margin-top:10px"><button class="chip on" id="khoSave">Kết nối</button></div>
+    <p class="hint">Mã nằm ở ô Mã cho điện thoại trong app Kho truyện trên máy tính. Chỉ cần dán một lần, không cần đăng nhập Google.</p></div>
+  <p class="pstat" id="khoStat"></p>
+  <div class="plist" id="khoList"></div>
+  <div class="seg" id="khoTools" hidden><button class="chip" id="khoRe">Làm mới</button><button class="chip" id="khoForget">Đổi mã kết nối</button></div>
+</div></div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script>
+{
+const STORIES=[
+{id:'den',title:'Ngọn đèn bên bến sông',by:'Truyện mẫu',color:'#0f3b46',chapters:[
+{t:'Chương 1: Chuyến đò cuối ngày',p:[
+'Bến sông làng Vân chỉ có một con đò, và người chèo đò là ông Tư. Mỗi chiều, khi mặt trời xuống thấp sau rặng tre, ông lại treo một ngọn đèn dầu nhỏ ở đầu mũi đò. Ánh đèn vàng lắc lư trên mặt nước, như một con đom đóm lớn không chịu ngủ.',
+'Mai mười hai tuổi, nhà ở bên kia sông. Ngày nào em cũng đi chuyến đò cuối cùng để về nhà sau buổi học thêm. Em thích ngồi ở mũi đò, ngay dưới ngọn đèn, nhìn những vòng sóng nhỏ loang ra rồi tan mất.',
+'— Ông Tư ơi, sao ông lúc nào cũng thắp đèn, kể cả khi trời còn sáng? — Mai hỏi.',
+'Ông Tư cười, mái chèo vẫn đều tay. — Đèn này không phải để ông nhìn đường đâu cháu. Ông thuộc con sông này như thuộc lòng bàn tay rồi. Đèn là để người bên kia biết đò đang về.',
+'Mai quay lại nhìn bờ bên kia. Ở đó, trước hiên nhà mình, mẹ em đang đứng. Bà giơ tay vẫy, và Mai bỗng hiểu vì sao chiều nào mẹ cũng ra hiên đúng lúc ấy.']},
+{t:'Chương 2: Đêm mưa',p:[
+'Một tối cuối tháng Mười, trời đổ mưa lớn. Gió thổi mạnh đến nỗi rặng tre ven sông rạp xuống, kêu răng rắc. Mai đứng ở bến, ôm chặt cặp sách, lo lắng nhìn mặt nước đục ngầu.',
+'Ông Tư che chiếc áo mưa cho ngọn đèn, nhưng một cơn gió quật qua, và ánh lửa tắt phụt. Cả khúc sông chìm vào bóng tối.',
+'— Ông ơi, đèn tắt rồi! Mẹ cháu sẽ không biết đò đang về. — Mai kêu lên.',
+'Ông Tư lặng đi một lúc rồi chỉ tay về phía trước. Giữa màn mưa trắng xóa, bên kia sông, một đốm sáng nhỏ vừa hiện ra. Rồi thêm một đốm nữa, rồi một đốm nữa. Những ngôi nhà ven sông lần lượt thắp đèn ở hiên, nối thành một hàng sáng dài như chuỗi hạt.',
+'— Thấy chưa cháu, — ông Tư nói khẽ. — Có những đêm mình là người giữ đèn cho người khác. Cũng có những đêm, người khác giữ đèn cho mình.',
+'Con đò rẽ nước, đi về phía những ngọn đèn. Mai ngồi im ở mũi đò, mưa ướt cả tóc, nhưng trong lòng em ấm lạ thường.']}]},
+{id:'meo',title:'Con mèo giữ thư viện',by:'Truyện mẫu',color:'#c2462c',chapters:[
+{t:'Chương 1: Vị khách không mời',p:[
+'Thư viện nhỏ ở cuối phố có một thủ thư già tên là bà Hạnh, và từ mùa đông năm ngoái, có thêm một con mèo mướp tên là Bánh Quy.',
+'Không ai biết Bánh Quy từ đâu tới. Một buổi sáng, bà Hạnh mở cửa và thấy nó đang nằm cuộn tròn trên chồng báo cũ, ngủ ngon như thể đó là nhà của nó từ lâu.',
+'— Ở đây là nơi đọc sách, không phải chỗ cho mèo, — bà Hạnh nói, giọng nghiêm nhưng tay vẫn đặt một đĩa sữa nhỏ xuống sàn.',
+'Bánh Quy liếm sạch đĩa sữa, rồi đi một vòng quanh các giá sách, đuôi dựng cao như một người đi kiểm tra. Cuối cùng, nó nhảy lên bậu cửa sổ chỗ có nắng, nằm xuống, và từ đó không bao giờ rời đi nữa.']},
+{t:'Chương 2: Cuốn sách bị mất',p:[
+'Một chiều thứ Bảy, cậu bé Nam hớt hải chạy vào thư viện. Cậu làm mất cuốn truyện mượn tuần trước, mà mai đã đến hạn trả.',
+'— Cháu tìm khắp nhà rồi mà không thấy, — Nam nói, mắt đỏ hoe.',
+'Bà Hạnh chưa kịp trả lời thì Bánh Quy đã nhảy xuống khỏi bậu cửa. Nó đi thẳng tới góc đọc sách thiếu nhi, chui vào gầm chiếc ghế bành cũ và kêu meo một tiếng thật dài.',
+'Nam cúi xuống nhìn. Dưới gầm ghế, phủ một lớp bụi mỏng, là cuốn truyện bìa xanh lá mà cậu đang tìm.',
+'— Hôm thứ Bảy trước cháu ngồi đọc ở đây! — Nam reo lên. — Cháu quên mất!',
+'Từ hôm đó, mỗi khi có ai làm mất đồ trong thư viện, người ta lại hỏi Bánh Quy trước tiên. Còn bà Hạnh thì lặng lẽ treo lên cửa một tấm biển nhỏ: "Thư viện có mèo. Mèo biết đọc."']}]}
+];
+const COLORS=['#2d6a4f','#6b4f9e','#8a5a12','#1d4e89'];
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LS={get(k,d){try{const v=JSON.parse(localStorage.getItem(k));return v??d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+let custom=LS.get('dt_custom',[]);
+const prefs=Object.assign({fs:20,lh:1.75,ls:0,rate:1,theme:'auto',voice:'',engine:'device',pvoice:''},LS.get('dt_prefs',{}));
+const pos=LS.get('dt_pos',{});
+let last=LS.get('dt_last',null);
+/* truyện mẫu bạn đã xoá: chỉ ẩn đi, có thể hiện lại trong Cài đặt */
+let hidden=LS.get('dt_hidden',[]);
+const all=()=>STORIES.filter(s=>!hidden.includes(s.id)).concat(custom);
+const find=id=>all().find(s=>s.id===id);
+const synth=window.speechSynthesis||null;
+let seeking=false,voices=[],cur=null,ch=0,sents=[],si=0,playing=false,token=0,curU=null,timerEnd=0,timerMin=0,tick=null,delArm=null;
+
+function splitSent(p){return (p.match(/[^.!?…]+(?:[.!?…]+["”’»)]*)?\s*/g)||[]).map(x=>x.trim()).filter(x=>/[\p{L}\p{N}]/u.test(x))}
+function savePrefs(){LS.set('dt_prefs',prefs)}
+function savePos(){if(!cur)return;pos[cur.id]={c:ch,s:si};LS.set('dt_pos',pos);last=cur.id;LS.set('dt_last',last)}
+function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(toast.h);toast.h=setTimeout(()=>t.hidden=true,2600)}
+
+/* ---- tủ truyện ---- */
+function progress(s){
+  if(s.loading){const n=s.chapters.length;if(importing!==s)return{pct:0,txt:'Chưa nạp xong ('+n+' chương). Thêm lại file để nạp đủ'};return{pct:s.total?Math.max(2,Math.round((s.prog||0)/s.total*100)):2,txt:'Đang nạp: '+n.toLocaleString('vi-VN')+' chương'+(s.total?' · '+Math.round((s.prog||0)/s.total*100)+'%':'')+'. Đọc được ngay'}}
+  const p=pos[s.id];if(!p)return{pct:0,txt:s.chapters.length+' chương'};const pct=Math.round(((p.c)+(p.s>0?0.5:0))/s.chapters.length*100);return{pct:Math.min(100,Math.max(4,pct)),txt:'Đang ở chương '+(p.c+1)+'/'+s.chapters.length}}
+function renderLib(){
+  $('#books').innerHTML=all().map(s=>{const g=progress(s);return `<div class="book">
+    <div class="cover" style="background:${esc(s.color)}"><i></i>${esc(s.title)}</div>
+    <div><small>${esc(s.by)}</small><b>${esc(s.title)}</b><small>${esc(g.txt)}</small>
+      <div class="bar"><span style="width:${g.pct}%"></span></div>
+      <div class="brow"><button class="chip on" data-open="${esc(s.id)}">${pos[s.id]?'Đọc tiếp':'Bắt đầu đọc'}</button>
+      ${pos[s.id]?`<button class="chip" data-restart="${esc(s.id)}">Đọc lại từ đầu</button>`:''}
+      <button class="chip" data-del="${esc(s.id)}">Xoá</button></div></div></div>`}).join('')+
+  `<button class="add" id="addBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Thêm truyện của bạn</button>`;
+  const ls=last&&find(last);
+  $('#resume').hidden=!ls;
+  $('#resumeInfo').textContent=ls?ls.title+' · chương '+((pos[ls.id]?.c||0)+1):'';
+}
+$('#books').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.id==='addBtn')return openSheet('#addSheet');
+  if(b.dataset.open){const p=pos[b.dataset.open]||{c:0,s:0};return openStory(b.dataset.open,p.c,p.s)}
+  if(b.dataset.restart)return openStory(b.dataset.restart,0,0);
+  if(b.dataset.del){
+    if(delArm!==b.dataset.del){delArm=b.dataset.del;b.textContent='Bấm lần nữa để xoá';return}
+    const gone=custom.find(s=>s.id===b.dataset.del);
+    if(gone){custom=custom.filter(s=>s.id!==b.dataset.del);saveCustom();if(gone.lazy)IDB.delPrefix('tx:'+gone.id+':').catch(()=>{})}
+    else if(STORIES.some(s=>s.id===b.dataset.del)){hidden.push(b.dataset.del);LS.set('dt_hidden',hidden);renderHid()}
+    delete pos[b.dataset.del];LS.set('dt_pos',pos);
+    if(last===b.dataset.del){last=null;LS.set('dt_last',null)}delArm=null;renderLib();toast('Đã xoá truyện');
+  }
+});
+$('#resume').addEventListener('click',()=>{const p=pos[last]||{c:0,s:0};openStory(last,p.c,p.s)});
+
+/* ---- trình đọc ---- */
+function openStory(id,c,s){
+  cur=find(id);if(!cur)return;
+  ch=Math.min(c||0,cur.chapters.length-1);si=s||0;
+  $('#lib').hidden=true;$('#reader').hidden=false;$('#rtitle').textContent=cur.title;
+  savePos();
+  showChapter().then(()=>{requestAnimationFrame(()=>scrollToSent(false));setTimeout(piperWarm,600)});
+}
+/* truyện dài: mỗi chương lưu riêng trong máy, mở chương nào nạp chương đó */
+async function loadCh(st,i){
+  const c=st.chapters[i];if(!c||c.p)return;
+  let p=null;try{p=await IDB.get('tx:'+st.id+':'+i)}catch(e){}
+  c.p=Array.isArray(p)&&p.length?p:['Không mở được chương này trên máy.'];
+}
+async function showChapter(){
+  const st=cur,n=ch;
+  if(st.lazy&&!st.chapters[n].p){
+    sents=[''];$('#text').innerHTML='<h2>'+esc(st.chapters[n].t)+'</h2><p>Đang mở chương…</p>';
+    await loadCh(st,n);if(cur!==st||ch!==n)return false;
+  }
+  renderChapter();
+  if(st.lazy){st.chapters.forEach((c,i)=>{if(c.p&&Math.abs(i-n)>2)delete c.p});if(n+1<st.chapters.length)loadCh(st,n+1)}
+  return true;
+}
+/* ---- lọc chữ thừa (quảng cáo, dòng của trang nguồn): áp cho mọi chương, cả lúc đọc to ---- */
+const FL=Object.assign({ad:true,g:[],st:{}},LS.get('dt_filters',{}));
+const AD=['quảng cáo','quang cao','advertisement'];
+const nf=x=>String(x).normalize('NFC').toLowerCase().replace(/\s+/g,' ').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu,'');
+let FC=null;
+function saveFL(){LS.set('dt_filters',FL);FC=null}
+function fComp(id){
+  if(FC&&FC.id===id)return FC;
+  const R=FL.g.concat(FL.st[id]||[]),eq=new Set(R.filter(r=>r.m==='eq').map(r=>nf(r.s)).filter(Boolean));
+  if(FL.ad)AD.forEach(x=>eq.add(x));
+  const has=R.filter(r=>r.m==='has').map(r=>nf(r.s)).filter(Boolean);
+  const cut=R.filter(r=>r.m==='cut'&&r.s.trim()).map(r=>new RegExp(r.s.trim().normalize('NFC').replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/\s+/g,'\\s+'),'giu'));
+  return FC={id,eq,has,cut,on:eq.size||has.length||cut.length};
+}
+function filt(ps,id){
+  const F=fComp(id);if(!F.on||!ps)return ps;
+  const out=[];
+  for(let p of ps){
+    const n=nf(p);if(F.eq.has(n)||F.has.some(h=>n.includes(h)))continue;
+    if(F.cut.length){p=p.normalize('NFC');for(const re of F.cut)p=p.replace(re,' ');p=p.replace(/\s+/g,' ').trim();if(!/[\p{L}\p{N}]/u.test(p))continue}
+    out.push(p);
+  }
+  return out.length||!ps.length?out:['(Chương này chỉ có những dòng đã lọc.)'];
+}
+let paras=[];
+function renderChapter(){
+  const c=cur.chapters[ch];sents=[];paras=filt(c.p,cur.id);
+  const body=paras.map((p,k)=>'<p data-k="'+k+'">'+splitSent(p).map(t=>{sents.push(t);return `<span data-i="${sents.length-1}">${esc(t)}</span>`}).join(' ')+'</p>').join('');
+  if(si>=sents.length)si=0;
+  const n=cur.chapters.length;
+  $('#text').innerHTML=`<h2>${esc(c.t)}</h2>${body}<div class="endnav">${ch>0?'<button data-go="-1">← Chương trước</button>':''}${ch<n-1?'<button data-go="1">Chương sau →</button>':'<button data-go="lib">Hết truyện · Về tủ truyện</button>'}</div>`;
+  mark();
+}
+function mark(){
+  document.querySelectorAll('.text span.on').forEach(x=>x.classList.remove('on'));
+  const el=document.querySelector(`.text span[data-i="${si}"]`);
+  if(el&&(playing||si>0))el.classList.add('on');
+  $('#pwhere').textContent='Chương '+(ch+1)+'/'+cur.chapters.length+' · câu '+(si+1)+'/'+sents.length;
+  if(!seeking){const sk=$('#seek');sk.max=Math.max(0,sents.length-1);sk.value=si}
+}
+function scrollToSent(smooth){
+  const el=document.querySelector(`.text span[data-i="${si}"]`);
+  if(!el)return;
+  if(si===0&&!playing){window.scrollTo(0,0);return}
+  const r=el.getBoundingClientRect(),vh=window.innerHeight;
+  if(r.top<80||r.bottom>vh-170)window.scrollTo({top:window.scrollY+r.top-vh*0.35,behavior:smooth&&!matchMedia('(prefers-reduced-motion: reduce)').matches?'smooth':'auto'});
+}
+$('#text').addEventListener('click',e=>{
+  if(lpDone){lpDone=false;return}
+  const g=e.target.closest('[data-go]');
+  if(g){const d=g.dataset.go;if(d==='lib')return goLib();return gotoChapter(ch+Number(d))}
+  const sp=e.target.closest('span[data-i]');if(!sp)return;
+  si=Number(sp.dataset.i);savePos();
+  if(playing)speak();else{mark();sp.classList.add('on')}
+});
+function gotoChapter(n){
+  if(n<0||n>=cur.chapters.length)return;
+  ch=n;si=0;savePos();window.scrollTo(0,0);
+  showChapter().then(ok=>{if(ok&&playing)speak()});
+}
+function goLib(){$('#reader').hidden=true;$('#lib').hidden=false;renderLib();window.scrollTo(0,0)}
+$('#back').addEventListener('click',goLib);
+let scT=null;
+window.addEventListener('scroll',()=>{
+  if(playing||$('#reader').hidden)return;
+  clearTimeout(scT);scT=setTimeout(()=>{
+    const spans=document.querySelectorAll('.text span[data-i]');
+    for(const s of spans){if(s.getBoundingClientRect().bottom>70){const i=Number(s.dataset.i);if(i!==si){si=i;savePos();mark()}break}}
+  },400);
+},{passive:true});
+
+/* ---- giọng đọc ---- */
+const isVi=v=>/^vi([-_]|$)/i.test(v.lang||'');
+function loadVoices(){
+  if(!synth)return;
+  voices=synth.getVoices()||[];
+  const vi=voices.filter(isVi).sort((a,b)=>(/google|online|natural|neural/i.test(b.name)?1:0)-(/google|online|natural|neural/i.test(a.name)?1:0));
+  const other=voices.filter(v=>!isVi(v));
+  const opt=v=>`<option value="${esc(v.voiceURI)}">${esc(v.name)} (${esc(v.lang)})</option>`;
+  $('#voice').innerHTML=(vi.length?`<optgroup label="Tiếng Việt">${vi.map(opt).join('')}</optgroup>`:'<option value="">Mặc định của máy (vi-VN)</option>')+
+    (other.length?`<optgroup label="Giọng khác (đọc tiếng Việt kém)">${other.map(opt).join('')}</optgroup>`:'');
+  if(!prefs.voice||!voices.some(v=>v.voiceURI===prefs.voice))prefs.voice=vi[0]?vi[0].voiceURI:'';
+  $('#voice').value=prefs.voice;
+  $('#voiceHint').textContent=vi.length?'Máy có '+vi.length+' giọng tiếng Việt.':'Chưa thấy giọng tiếng Việt trên máy này.';
+  renderVbox(vi.length);
+}
+function renderVbox(nVi){
+  const b=$('#vbox');
+  if(!synth){b.className='vbox warn';b.innerHTML='<b>Trình duyệt này không đọc to được.</b>Hãy mở link bằng Chrome trên Android hoặc Safari trên iPhone.';return}
+  if(prefs.engine==='piper'){const v=curVoice();b.className='vbox';b.innerHTML='<b>Bộ đọc: giọng Piper'+(v?' · '+esc(v.name):'')+'</b>Đổi giọng hoặc thêm giọng trong nút tuỳ chỉnh khi đang đọc truyện.';return}
+  if(nVi){const v=voices.find(x=>x.voiceURI===prefs.voice);b.className='vbox';b.innerHTML='<b>Giọng đọc: '+esc(v?v.name:'tiếng Việt')+'</b>Đổi giọng và tốc độ trong nút tuỳ chỉnh khi đang đọc truyện.';return}
+  b.className='vbox warn';
+  b.innerHTML='<b>Chưa thấy giọng tiếng Việt trên máy này.</b>Cách nhanh nhất: bấm nút cài đặt ở trên, chọn Giọng Piper rồi tải một giọng (khoảng 61 MB). Hoặc cài giọng của Google:<ol><li> Cài đặt → Trợ năng (hoặc Ngôn ngữ) → Chuyển văn bản thành giọng nói → Công cụ của Google → Cài đặt dữ liệu giọng nói → Tiếng Việt.</li></ol>';
+}
+if(synth){loadVoices();if('onvoiceschanged' in synth)synth.onvoiceschanged=loadVoices;setTimeout(loadVoices,800);setTimeout(loadVoices,2500)}else renderVbox(0);
+function getVoice(){return voices.find(v=>v.voiceURI===prefs.voice)||voices.find(isVi)||null}
+function utter(text){
+  const u=new SpeechSynthesisUtterance(text);u.lang='vi-VN';const v=getVoice();if(v){u.voice=v;u.lang=v.lang.replace('_','-')}
+  u.rate=prefs.rate;return u;
+}
+function speak(){
+  if(prefs.engine==='piper')return piperSpeak();
+  if(!synth){toast('Trình duyệt này không đọc to được');return}
+  const t=++token;
+  if(synth.speaking||synth.pending)synth.cancel();
+  const u=utter(sents[si]);curU=u;
+  u.onend=()=>{if(t!==token||!playing)return;advance()};
+  u.onerror=e=>{if(t!==token)return;if(e.error==='interrupted'||e.error==='canceled')return;playing=false;ui();toast('Máy không đọc được câu này ('+e.error+')')};
+  mark();scrollToSent(true);
+  synth.speak(u);
+  if(synth.paused)synth.resume();
+}
+function advance(){
+  if(timerEnd&&Date.now()>=timerEnd){stop();setTimer(0);toast('Đã tự tắt theo hẹn giờ');return}
+  if(si<sents.length-1){si++;savePos();speak()}
+  else if(timerMin===-1){stop();setTimer(0);savePos();toast('Đã tự tắt khi hết chương')}
+  else if(ch<cur.chapters.length-1){ch++;si=0;savePos();window.scrollTo(0,0);showChapter().then(ok=>{if(ok&&playing)speak()})}
+  else{playing=false;ui();savePos();toast('Hết truyện rồi')}
+}
+function stop(){playing=false;token++;stopAudio();if(synth&&(synth.speaking||synth.pending))synth.cancel();ui()}
+function ui(){const a=$('#icoPlay'),b=$('#icoPause');a.toggleAttribute('hidden',playing);b.toggleAttribute('hidden',!playing);/* phần app gốc đọc .hidden để biết đang nghe */a.hidden=playing;b.hidden=!playing;$('#play').setAttribute('aria-label',playing?'Tạm dừng':'Nghe');if(cur)mark()}
+$('#play').addEventListener('click',()=>{if(playing){stop();return}if(prefs.engine==='piper')audioOn();playing=true;ui();speak()});
+$('#prevS').addEventListener('click',()=>{if(si>0){si--}else if(ch>0){gotoChapter(ch-1);return}savePos();playing?speak():(mark(),scrollToSent(true))});
+$('#nextS').addEventListener('click',()=>{if(si<sents.length-1){si++}else if(ch<cur.chapters.length-1){gotoChapter(ch+1);return}savePos();playing?speak():(mark(),scrollToSent(true))});
+$('#nextCh').addEventListener('click',()=>{if(ch<cur.chapters.length-1)gotoChapter(ch+1);else toast('Đây là chương cuối')});
+/* thanh tua: kéo để đi nhanh tới câu bất kỳ trong chương, thả tay thì đọc tiếp từ đó */
+$('#seek').addEventListener('input',e=>{seeking=true;const i=Number(e.target.value);
+  $('#pwhere').textContent='Chương '+(ch+1)+'/'+cur.chapters.length+' · câu '+(i+1)+'/'+sents.length;
+  const el=document.querySelector(`.text span[data-i="${i}"]`);if(el)window.scrollTo({top:window.scrollY+el.getBoundingClientRect().top-window.innerHeight*0.35})});
+$('#seek').addEventListener('change',e=>{seeking=false;si=Number(e.target.value);savePos();if(playing)speak();else{mark();const el=document.querySelector(`.text span[data-i="${si}"]`);if(el)el.classList.add('on')}});
+$('#prevCh').addEventListener('click',()=>{si>0?gotoChapter(ch):gotoChapter(ch-1)});
+const RATES=[0.8,1,1.2,1.5,2];
+const fmtR=r=>(Math.round(r*100)%10?r.toFixed(2):r.toFixed(1))+'×';
+let rateT=null;
+function setRate(r){const nr=Math.min(2.5,Math.max(0.5,Math.round(r*20)/20)),changed=nr!==prefs.rate;prefs.rate=nr;savePrefs();const tx=fmtR(nr);$('#rateBtn').textContent=tx;$('#rate').value=nr;$('#rateVal').textContent=tx;$('#rate2').value=nr;$('#ratePopVal').textContent=tx;
+  $('#ratePre').innerHTML=RATES.map(x=>`<button class="chip${Math.abs(x-nr)<0.001?' on':''}" data-r="${x}">${fmtR(x)}</button>`).join('');
+  if(!changed)return;pClear();
+  /* bấm đổi tốc độ nhiều lần liền nhau: chỉ đọc lại một lần, sau khi ngừng bấm */
+  clearTimeout(rateT);if(playing){token++;stopAudio();rateT=setTimeout(()=>{if(playing)speak()},450)}}
+/* bảng nhỏ trên thanh nghe: tốc độ (từng nấc 0.05) và cỡ chữ, chỉnh nhanh không cần vào cài đặt */
+function togglePop(id){const p=$(id),open=p.hidden;document.querySelectorAll('.pop').forEach(x=>x.hidden=true);if(open){p.style.bottom=($('.player').offsetHeight+8)+'px';p.hidden=false}}
+document.addEventListener('click',e=>{if(e.target.closest('.pop,#rateBtn,#fsBtn'))return;document.querySelectorAll('.pop').forEach(x=>x.hidden=true)});
+$('#rateBtn').addEventListener('click',()=>togglePop('#ratePop'));
+$('#rMinus').addEventListener('click',()=>setRate(prefs.rate-0.05));
+$('#rPlus').addEventListener('click',()=>setRate(prefs.rate+0.05));
+$('#ratePre').addEventListener('click',e=>{const b=e.target.closest('[data-r]');if(b)setRate(Number(b.dataset.r))});
+for(const id of ['#rate','#rate2']){
+  $(id).addEventListener('change',e=>setRate(Number(e.target.value)));
+  $(id).addEventListener('input',e=>{const t=fmtR(Number(e.target.value));$('#rateVal').textContent=t;$('#ratePopVal').textContent=t});
+}
+function setFs(v){
+  const el=document.querySelector(`.text span[data-i="${si}"]`),top=el?el.getBoundingClientRect().top:null;
+  prefs.fs=Math.min(40,Math.max(12,Math.round(v)));applyLook();savePrefs();if(el)window.scrollBy(0,el.getBoundingClientRect().top-top);
+}
+$('#fsBtn').addEventListener('click',()=>togglePop('#fsPop'));
+$('#fsMinus').addEventListener('click',()=>setFs(prefs.fs-1));
+$('#fsPlus').addEventListener('click',()=>setFs(prefs.fs+1));
+$('#fsR2').addEventListener('input',e=>setFs(Number(e.target.value)));
+$('#voice').addEventListener('change',e=>{prefs.voice=e.target.value;savePrefs();renderVbox(voices.filter(isVi).length);if(playing)speak()});
+$('#testVoice').addEventListener('click',()=>{if(prefs.engine==='piper'){stop();audioOn();piperTest();return}if(!synth){toast('Trình duyệt này không đọc to được');return}stop();synth.speak(utter('Xin chào, đây là giọng đọc tiếng Việt trên máy của bạn.'))});
+
+
+/* ---- giọng Piper (chạy ngay trên trình duyệt) ---- */
+var P={cfg:null,sess:null,sessId:null,rt:null,phWasm:null,phData:null,loading:null,q:Promise.resolve(),cache:new Map(),ctx:null,src:null,srcs:[],pend:{},list:[],edit:null,dl:null};
+const IDB={db:null,
+  open(){return this.db||(this.db=new Promise((res,rej)=>{const r=indexedDB.open('doc-truyen',1);r.onupgradeneeded=()=>r.result.createObjectStore('f');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}))},
+  async get(k){const d=await this.open();return new Promise((res,rej)=>{const q=d.transaction('f').objectStore('f').get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})},
+  async put(k,v){const d=await this.open();return new Promise((res,rej)=>{const tx=d.transaction('f','readwrite');tx.objectStore('f').put(v,k);tx.oncomplete=()=>res();tx.onerror=()=>rej(tx.error)})},
+  async del(k){const d=await this.open();return new Promise((res,rej)=>{const tx=d.transaction('f','readwrite');tx.objectStore('f').delete(k);tx.oncomplete=()=>res();tx.onerror=()=>rej(tx.error)})},
+  async putMany(list){const d=await this.open();return new Promise((res,rej)=>{const tx=d.transaction('f','readwrite'),st=tx.objectStore('f');for(const [k,v] of list)st.put(v,k);tx.oncomplete=()=>res();tx.onerror=()=>rej(tx.error)})},
+  async delPrefix(pre){const d=await this.open();return new Promise((res,rej)=>{const tx=d.transaction('f','readwrite');tx.objectStore('f').delete(IDBKeyRange.bound(pre,pre+'\uffff'));tx.oncomplete=()=>res();tx.onerror=()=>rej(tx.error)})}};
+const MB=n=>(n/1048576).toFixed(1)+' MB';
+function setPS(m){$('#pStatus').textContent=m}
+function busy(m){if(m)$('#pwhere').textContent=m;else if(cur)mark()}
+/* nạp giọng ngầm (lúc mở app, mở truyện) thì không hiện chữ; chỉ hiện khi bạn đã bấm đọc và đang chờ */
+function pbusy(m){if(playing)busy(m)}
+function loadScript(src){return new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej(new Error('không tải được '+src));document.head.appendChild(s)})}
+async function fetchBuf(url,label){
+  const r=await fetch(url);if(!r.ok)throw new Error('không tải được '+url+' ('+r.status+')');
+  const total=+(r.headers.get('Content-Length')||0);
+  if(!r.body||!r.body.getReader)return r.arrayBuffer();
+  const rd=r.body.getReader(),parts=[];let got=0;
+  for(;;){const {done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;if(label)busy(label+' '+MB(got)+(total?' / '+MB(total):''))}
+  const out=new Uint8Array(got);let o=0;for(const p of parts){out.set(p,o);o+=p.length}return out.buffer;
+}
+function audioOn(){try{if(!P.ctx)P.ctx=new (window.AudioContext||window.webkitAudioContext)();P.ctx.resume()}catch(e){}}
+function stopAudio(){for(const s of P.srcs){s.onended=null;try{s.stop()}catch(e){}}P.srcs=[];if(P.src){P.src.onended=null;try{P.src.stop()}catch(e){}P.src=null}}
+/* danh sách giọng đã lưu */
+async function loadList(){
+  try{
+    P.list=(await IDB.get('voices'))||[];
+    const old=await IDB.get('meta');
+    if(old){const blob=await IDB.get('onnx');const id='v'+Date.now();
+      if(blob){await IDB.put('m:'+id,blob);await IDB.put('c:'+id,old.cfg);P.list.push({id,name:old.name,size:old.size});await IDB.put('voices',P.list);if(!prefs.pvoice){prefs.pvoice=id;savePrefs()}}
+      await IDB.del('meta');await IDB.del('onnx')}
+  }catch(e){P.list=[]}
+  let ch2=false;for(const v of P.list){const n=nice(v.name);if(n!==v.name){v.name=n;ch2=true}}if(ch2)try{await IDB.put('voices',P.list)}catch(e){}
+  if(!P.list.some(v=>v.id===prefs.pvoice))prefs.pvoice=P.list[0]?P.list[0].id:'';
+}
+const IS_APP=!!(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform());
+const HF_VOICE={ngochuyennew:'https://huggingface.co/nmh19xx/mhtools-piper-voices/resolve/main/ngochuyennew.onnx',
+  ngochuyen:'https://huggingface.co/psilab/piper-tts-finetune/resolve/main/tts-model/vi/ngochuyen.onnx',
+  huyenngoc:'https://huggingface.co/fox3000foxy/piper-voices-collection/resolve/main/LJKJHI--pipertts/voices_huyenngoc.onnx.onnx'};
+const BUILTIN=[{id:'ngochuyennew',name:'Ngọc Huyền mới',size:63516050,parts:3},{id:'ngochuyen',name:'Ngọc Huyền',size:63516050,parts:3},{id:'huyenngoc',name:'Huyền Ngọc',size:63516054,parts:3}];
+/* mỗi phần giọng là một file .wasm hợp lệ, dữ liệu nằm trong phần tuỳ chọn "piper-voice" */
+function unwrap(u8){
+  let o=9;const leb=()=>{let r=0,sh=0,x;do{x=u8[o++];r+=(x&127)*2**sh;sh+=7}while(x&128);return r};
+  if(u8[0]!==0||u8[1]!==97||u8[8]!==0)throw new Error('file giọng hỏng');
+  const len=leb(),start=o,nl=leb();o+=nl;return u8.subarray(o,start+len);
+}
+async function dlVoice(id){
+  const bv=BUILTIN.find(x=>x.id===id);if(!bv||P.dl)return;
+  P.dl=id;renderPiper();
+  try{
+    const hf=IS_APP&&HF_VOICE[id];
+    const cfg=JSON.parse(new TextDecoder().decode(await fetchBuf(hf?hf+'.json':'voices/'+id+'.onnx.json')));
+    const bufs=[];let done=0;
+    if(hf){
+      /* trong app Android: tải thẳng một file từ Hugging Face */
+      const r=await fetch(hf);if(!r.ok)throw new Error('không tải được giọng ('+r.status+')');
+      if(r.body&&r.body.getReader){const rd=r.body.getReader();for(;;){const {done:end,value}=await rd.read();if(end)break;bufs.push(value);done+=value.length;setPS('Đang tải giọng '+bv.name+': '+MB(done)+' / '+MB(bv.size))}}
+      else{const x=new Uint8Array(await r.arrayBuffer());bufs.push(x);done=x.length}
+    }
+    else for(let i=0;i<bv.parts;i++){
+      const r=await fetch('voices/'+id+'.'+i+'.wasm');if(!r.ok)throw new Error('không tải được phần '+(i+1)+' ('+r.status+')');
+      const chunks=[];let n=0;
+      if(r.body&&r.body.getReader){const rd=r.body.getReader();for(;;){const {done:end,value}=await rd.read();if(end)break;chunks.push(value);n+=value.length;setPS('Đang tải giọng '+bv.name+': '+MB(done+n)+' / '+MB(bv.size))}}
+      else{const x=new Uint8Array(await r.arrayBuffer());chunks.push(x);n=x.length}
+      const all=new Uint8Array(n);let q=0;for(const c of chunks){all.set(c,q);q+=c.length}
+      const part=unwrap(all);bufs.push(part);done+=part.length;
+    }
+    if(done!==bv.size)throw new Error('file tải về không đủ ('+MB(done)+')');
+    setPS('Đang lưu giọng '+bv.name+' vào máy…');
+    const blob=new Blob(bufs);
+    await IDB.put('m:'+id,blob);await IDB.put('c:'+id,JSON.stringify(cfg));
+    P.list=P.list.filter(v=>v.id!==id);P.list.push({id,name:bv.name,size:blob.size,b:1});await IDB.put('voices',P.list);
+    keepStore();prefs.engine='piper';prefs.pvoice=id;savePrefs();P.dl=null;renderPiper();toast('Đã tải giọng '+bv.name+'. Bấm Nghe thử giọng.');
+  }catch(e){P.dl=null;renderPiper();setPS('Không tải được giọng '+bv.name+': '+e.message)}
+}
+function keepStore(){try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist().catch(()=>{})}catch(e){}}
+function curVoice(){return P?P.list.find(v=>v.id===prefs.pvoice):null}
+function dropSession(){if(P.sess&&P.sess.release)P.sess.release().catch(()=>{});pClear();P.sess=null;P.nat=false;P.sessId=null;P.cfg=null;P.loading=null}
+/* bộ tạo giọng chạy ở luồng riêng (proxy) để trang không bị đứng khi đang tạo câu; máy nào không chạy được thì quay về luồng chính */
+function ortEnv(px){ort.env.wasm.numThreads=1;ort.env.wasm.proxy=px;ort.env.wasm.wasmPaths=new URL('ort/',location.href).href}
+async function ortSession(blob){
+  try{return await ort.InferenceSession.create(new Uint8Array(await blob.arrayBuffer()),{executionProviders:['wasm']})}
+  catch(e){
+    if(!ort.env.wasm.proxy)throw e;
+    LS.set('dt_noproxy',true);window.ort=undefined;await loadScript('ort/ort.wasm.min.js?np');ortEnv(false);
+    return await ort.InferenceSession.create(new Uint8Array(await blob.arrayBuffer()),{executionProviders:['wasm']});
+  }
+}
+/* dữ liệu tách âm (18 MB) giải nén một lần rồi cất vào bộ nhớ app; các lần mở sau đọc thẳng, không giải nén lại */
+const PH_KEY='rt:phdata:1';
+async function ensureRuntime(){
+  if(!P.rt)P.rt=(async()=>{
+    pbusy('Đang nạp bộ đọc…');
+    const js=window.createPiperPhonemize?null:loadScript('piper/piper_phonemize.js');
+    const wasm=fetchBuf('piper/piper_phonemize.wasm');
+    let data=null;try{const d=await IDB.get(PH_KEY);if(d&&d.byteLength>1e6)data=d}catch(e){}
+    if(!data){
+      const b64=new TextDecoder().decode(await fetchBuf('piper/piper_phonemize.data.b64.txt')).trim();
+      pbusy('Đang giải nén bộ đọc (một lần)…');
+      let u8;
+      if(typeof Uint8Array.fromBase64==='function')u8=Uint8Array.fromBase64(b64);
+      else{const bin=atob(b64);u8=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u8[i]=bin.charCodeAt(i)}
+      data=u8.buffer;IDB.put(PH_KEY,data).catch(()=>{});
+    }
+    P.phData=data;P.phWasm=await wasm;if(js)await js;
+  })();
+  try{await P.rt}catch(e){P.rt=null;throw e}
+}
+async function ensureOrt(){
+  if(!window.ort){await loadScript('ort/ort.wasm.min.js');ortEnv(!LS.get('dt_noproxy',false))}
+}
+/* app Android bản mới: tạo giọng bằng mã gốc của máy (nhanh hơn nhiều); máy hay bản app cũ không có thì dùng bộ đọc trong trang */
+const NAT=(()=>{try{const C=window.Capacitor;return C&&C.isNativePlatform&&C.isNativePlatform()&&C.Plugins&&C.Plugins.DocTruyen||null}catch(e){return null}})();
+function blobB64(b){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>{const u=String(r.result);res(u.slice(u.indexOf(',')+1))};r.onerror=()=>rej(r.error||new Error('đọc file'));r.readAsDataURL(b)})}
+async function natOpen(v,blob){
+  const info=await NAT.piperInfo({id:v.id});
+  if(Number(info.size)!==blob.size){
+    const CH=1<<20;
+    for(let o=0;o<blob.size;o+=CH){
+      pbusy('Đang chép giọng vào bộ đọc của máy (một lần)… '+Math.round(o*100/blob.size)+'%');
+      await NAT.piperPut({id:v.id,data:await blobB64(blob.slice(o,o+CH)),first:o===0,last:o+CH>=blob.size,size:blob.size});
+    }
+  }
+  pbusy('Đang mở giọng '+v.name+'…');
+  await NAT.piperOpen({id:v.id});
+}
+async function ensurePiper(){
+  const v=curVoice();if(!v)throw new Error('nofile');
+  if(P.sess&&P.sessId===v.id)return;
+  if(P.sessId!==v.id)dropSession();
+  if(!P.loading)P.loading=(async()=>{
+    /* nạp bộ tách âm và mở giọng cùng lúc, không chờ nhau */
+    const rt=ensureRuntime();rt.catch(()=>{});
+    const blob=await IDB.get('m:'+v.id),cfg=await IDB.get('c:'+v.id);
+    if(!blob||!cfg)throw new Error('nofile');
+    if(NAT&&!P.noNat){
+      let ok=false;
+      try{await natOpen(v,blob);ok=true}catch(e){P.noNat=true;P.natErr=String(e&&e.message||e)}
+      if(ok){await rt;P.cfg=JSON.parse(cfg);P.sess={nat:true};P.nat=true;P.sessId=v.id;return}
+    }
+    await rt;
+    pbusy('Đang mở giọng '+v.name+'…');
+    await ensureOrt();
+    const sess=await ortSession(blob);
+    P.cfg=JSON.parse(cfg);P.sess=sess;P.nat=false;P.sessId=v.id;
+  })();
+  try{await P.loading}catch(e){P.loading=null;throw e}
+}
+/* bộ tách âm: tạo một lần rồi dùng lại cho nhiều câu (trước đây mỗi câu tạo mới, chép 18 MB dữ liệu, làm máy chậm và đầy bộ nhớ).
+   Cứ 40 câu tạo lại một lần, vì dùng một bộ quá lâu (khoảng 130 câu) thì nó bị kẹt. */
+const PH={m:null,n:0,ids:null,errs:[]};
+async function phMod(){
+  if(PH.m&&PH.n<40)return PH.m;
+  PH.m=null;PH.n=0;
+  PH.m=await createPiperPhonemize({print:d=>{try{PH.ids=JSON.parse(d).phoneme_ids}catch(e){}},printErr:e=>PH.errs.push(e),
+    wasmBinary:P.phWasm.slice(0),getPreloadedPackage:()=>P.phData.slice(0),locateFile:u=>'piper/'+u});
+  return PH.m;
+}
+async function phonemize(text){
+  for(let tryN=0;tryN<2;tryN++){
+    const m=await phMod();PH.n++;PH.ids=null;PH.errs=[];
+    try{m.callMain(['-l',(P.cfg.espeak&&P.cfg.espeak.voice)||'vi','--input',JSON.stringify([{text}]),'--espeak_data','/espeak-ng-data'])}catch(e){PH.errs.push(String(e&&e.message||e))}
+    if(PH.ids&&PH.ids.length)return PH.ids;
+    PH.m=null;
+  }
+  throw new Error('không tách được âm ('+PH.errs.join(' ').slice(0,80)+')');
+}
+/* chia câu thành đoạn ngắn để đọc được ngay; đoạn đầu ngắn nhất để bấm là có tiếng sớm */
+const PC=new Map();
+function pieces(text){
+  let r=PC.get(text);if(r)return r;
+  r=pieces0(text.replace(/^[—–-]\s*/,''));
+  if(r[0].length>45){
+    const a=r[0],cut=a.lastIndexOf(' ',36);
+    if(cut>=12){const rest=a.slice(cut+1);r=[a.slice(0,cut),...r.slice(1)];
+      if(r.length>1&&rest.length+r[1].length<=60)r[1]=rest+' '+r[1];else r.splice(1,0,rest)}
+  }
+  if(PC.size>400)PC.clear();PC.set(text,r);return r;
+}
+function pieces0(text){
+  if(text.length<=60)return [text];
+  const parts=[];
+  for(const x of text.split(/(?<=[,;:])\s+/)){
+    if(x.length<=75){parts.push(x);continue}
+    let w='';for(const y of x.split(/\s+/)){if(w&&w.length+y.length>50){parts.push(w);w=y}else w=w?w+' '+y:y}if(w)parts.push(w);
+  }
+  const out=[];let buf='';
+  for(const x of parts){if(buf&&buf.length+x.length>(out.length?55:36)){out.push(buf);buf=x}else buf=buf?buf+' '+x:x}
+  if(buf){if(out.length&&buf.length<20)out[out.length-1]+=' '+buf;else out.push(buf)}
+  return out;
+}
+async function pSynth(text){
+  const ps=pieces(text);
+  if(ps.length===1)return pSynth1(ps[0]);
+  const bufs=[];
+  for(const x of ps){bufs.push(await pSynth1(x));await new Promise(r=>setTimeout(r,0))}
+  const sr=bufs[0].sampleRate,gap=Math.round(sr*0.12);
+  const n=bufs.reduce((a,b)=>a+b.length,0)+gap*(bufs.length-1);
+  const out=P.ctx.createBuffer(1,n,sr),d=out.getChannelData(0);let q=0;
+  for(const b of bufs){d.set(b.getChannelData(0),q);q+=b.length+gap}
+  return out;
+}
+async function pSynth1(text){
+  const ids=await phonemize(text);
+  const inf=P.cfg.inference||{};
+  if(P.nat){
+    let r;
+    try{r=await NAT.piperRun({ids,ns:inf.noise_scale??0.667,ls:(inf.length_scale??1)/prefs.rate,nw:inf.noise_w??0.8})}
+    catch(e){P.noNat=true;dropSession();throw new Error((e&&e.message||e)+'. Bấm Nghe lại để dùng bộ đọc dự phòng')}
+    const bin=atob(r.pcm),n=bin.length>>1,f=new Float32Array(n);
+    for(let i=0;i<n;i++){let x=bin.charCodeAt(2*i)|(bin.charCodeAt(2*i+1)<<8);if(x>32767)x-=65536;f[i]=x/32768}
+    const b=P.ctx.createBuffer(1,Math.max(1,n),P.cfg.audio.sample_rate);if(n)b.copyToChannel(f,0);return b;
+  }
+  const feeds={input:new ort.Tensor('int64',BigInt64Array.from(ids,x=>BigInt(x)),[1,ids.length]),
+    input_lengths:new ort.Tensor('int64',BigInt64Array.from([BigInt(ids.length)]),[1]),
+    scales:new ort.Tensor('float32',Float32Array.from([inf.noise_scale??0.667,(inf.length_scale??1)/prefs.rate,inf.noise_w??0.8]),[3])};
+  if((P.cfg.num_speakers||1)>1)feeds.sid=new ort.Tensor('int64',BigInt64Array.from([0n]),[1]);
+  const r=await P.sess.run(feeds);
+  const pcm=r.output.data;
+  const b=P.ctx.createBuffer(1,pcm.length,P.cfg.audio.sample_rate);b.copyToChannel(pcm,0);return b;
+}
+/* hàng đợi tạo giọng: mỗi lần chỉ tạo một đoạn; đoạn nào không còn cần (nhảy chương, nhảy câu, đổi tốc độ) thì bỏ, không bắt câu đang cần phải chờ */
+const PJ={jobs:[],run:false};
+function pJob(key,text){
+  key=P.sessId+':'+key;
+  let j=P.cache.get(key);if(j)return j;
+  let res,rej;j=new Promise((a,b)=>{res=a;rej=b});j.catch(()=>{});
+  j.k=key;j.text=text;j.res=res;j.rej=rej;j.done=false;
+  P.cache.set(key,j);PJ.jobs.push(j);pRun();return j;
+}
+/* chỉ giữ các đoạn trong danh sách cần, theo đúng thứ tự đó */
+function pWant(list){
+  const keep=new Set(list.map(x=>P.sessId+':'+x[0]));
+  for(const j of PJ.jobs)if(!keep.has(j.k)){P.cache.delete(j.k);j.rej(new Error('stale'))}
+  PJ.jobs=[];
+  for(const [k,t] of list){const j=pJob(k,t);if(!j.done&&!j.running&&!PJ.jobs.includes(j))PJ.jobs.push(j)}
+  for(const [key,j] of P.cache)if(j.done&&!keep.has(key)&&P.cache.size>24)P.cache.delete(key);
+}
+function pClear(){for(const j of PJ.jobs)j.rej(new Error('stale'));PJ.jobs=[];P.cache.clear()}
+async function pRun(){
+  if(PJ.run)return;PJ.run=true;
+  try{
+    while(PJ.jobs.length){
+      const j=PJ.jobs.shift();j.running=true;
+      try{const b=await pSynth1(j.text);j.done=true;j.res(b)}catch(e){if(P.cache.get(j.k)===j)P.cache.delete(j.k);j.rej(e)}finally{j.running=false}
+      await new Promise(r=>setTimeout(r,0));
+    }
+  }finally{PJ.run=false}
+}
+/* các đoạn cần tạo từ câu i, đoạn k: phần còn lại của câu này, hai đoạn đầu của câu sau,
+   rồi ba đoạn đầu của chương sau (tạo sẵn ngay từ đầu chương, nên bấm chương sau là đọc liền) */
+function pNextCh(){
+  const n=ch+1,nc=cur&&cur.chapters[n];if(!nc||!nc.p)return [];
+  let f='';for(const p of filt(nc.p,cur.id)){const x=splitSent(p);if(x.length&&x[0]){f=x[0];break}}
+  return f?pieces(f).slice(0,3).map((t,x)=>[cur.id+':'+n+':0.'+x,t]):[];
+}
+function pPlan(i,k,ahead){
+  const L=[],ps=pieces(sents[i]);
+  for(let x=k;x<ps.length;x++)L.push([cur.id+':'+ch+':'+i+'.'+x,ps[x]]);
+  if(i+1<sents.length)pieces(sents[i+1]).slice(0,2).forEach((t,x)=>L.push([cur.id+':'+ch+':'+(i+1)+'.'+x,t]));
+  /* đã có sẵn hơn 3 giây tiếng chờ phát thì tạo trước đầu chương sau; chưa đủ thì ưu tiên đoạn sắp đọc */
+  return (ahead||0)>3?pNextCh().concat(L):L.slice(0,2).concat(pNextCh(),L.slice(2));
+}
+/* mở truyện bằng giọng Piper: nạp giọng và tạo sẵn đoạn đầu của câu đang đứng, bấm Nghe là có tiếng */
+function piperWarm(){
+  if(prefs.engine!=='piper'||!curVoice()||playing||!cur)return;
+  const t=token,st=cur;
+  ensurePiper().then(()=>{if(playing||t!==token||cur!==st||$('#reader').hidden)return;busy('');pWant(pPlan(si,0).slice(0,1).concat(pNextCh()))}).catch(()=>{if(!playing)busy('')});
+}
+function piperErr(e){return e.message==='nofile'?'Chưa có giọng Piper nào trên máy. Mở Tuỳ chỉnh và bấm Tải về máy ở một giọng.':'Không chạy được giọng Piper: '+e.message}
+async function piperSpeak(){
+  const t=++token;stopAudio();if(synth&&(synth.speaking||synth.pending))synth.cancel();
+  mark();scrollToSent(true);
+  try{
+    {const v=curVoice();if(!(v&&P.sess&&P.sessId===v.id))busy('Đang mở giọng'+(v?' '+v.name:'')+'…')}
+    await ensurePiper();
+    if(t!==token||!playing)return;
+    piperChain(t,si,0,0);
+  }catch(e){if(t!==token)return;playing=false;ui();busy('');toast(piperErr(e));setPS(piperErr(e))}
+}
+/* đọc nối tiếp: đoạn nào tạo xong thì hẹn giờ phát ngay sau đoạn trước, nên không có khoảng lặng
+   dù máy đang bận tạo đoạn sau; chỉ chuyển chương mới quay về advance() */
+async function piperChain(t,i,k,when){
+  try{
+    const c0=ch,plan=pPlan(i,k,when?when-P.ctx.currentTime:0);pWant(plan);
+    const j=P.cache.get(P.sessId+':'+cur.id+':'+ch+':'+i+'.'+k);
+    if(!j.done&&!when)busy('Đang chuẩn bị câu đọc…');
+    const b=await j;
+    if(t!==token||!playing||ch!==c0)return;
+    const ctx=P.ctx,at=Math.max(when||0,ctx.currentTime+0.03),end=at+b.duration;
+    const s=ctx.createBufferSource();s.buffer=b;s.connect(ctx.destination);
+    P.srcs.push(s);s.onended=()=>{P.srcs=P.srcs.filter(x=>x!==s)};
+    s.start(at);
+    if(!when)busy('');
+    if(k===0&&when)setTimeout(()=>{
+      if(t!==token||!playing||ch!==c0)return;
+      if(timerEnd&&Date.now()>=timerEnd){stop();setTimer(0);toast('Đã tự tắt theo hẹn giờ');return}
+      si=i;savePos();mark();scrollToSent(true);
+    },Math.max(0,(at-ctx.currentTime)*1000));
+    let ni=i,nk=k+1;
+    if(nk>=pieces(sents[i]).length){ni=i+1;nk=0}
+    if(ni>=sents.length){
+      s.onended=()=>{P.srcs=P.srcs.filter(x=>x!==s);if(t!==token||!playing||ch!==c0)return;si=i;advance()};
+      return;
+    }
+    /* không tạo trước quá xa: giữ khoảng 15 giây âm thanh đã hẹn */
+    const ahead=end-ctx.currentTime;
+    if(ahead>15)await new Promise(r=>setTimeout(r,(ahead-12)*1000));
+    if(t!==token||!playing||ch!==c0)return;
+    piperChain(t,ni,nk,end);
+  }catch(e){if(t!==token||e.message==='stale')return;playing=false;ui();busy('');toast(piperErr(e));setPS(piperErr(e))}
+}
+async function piperTest(){
+  const t=token;
+  try{setPS('Đang nạp giọng…');await ensurePiper();setPS('Đang tạo câu thử…');
+    const b=await pSynth('Xin chào, đây là giọng '+curVoice().name+', chạy ngay trên máy của bạn.');
+    if(t!==token)return;const s=P.ctx.createBufferSource();s.buffer=b;s.connect(P.ctx.destination);P.src=s;s.start();busy('');renderPiper()}
+  catch(e){busy('');setPS(piperErr(e))}
+}
+const ENGINES=[['device','Giọng của máy'],['piper','Giọng Piper']];
+function renderPiper(){
+  $('#engines').innerHTML=ENGINES.map(([k,n])=>`<button class="chip${k===prefs.engine?' on':''}" data-en="${k}">${n}</button>`).join('');
+  $('#piperBox').hidden=prefs.engine!=='piper';$('#voiceRow').hidden=prefs.engine==='piper';
+  $('#plist').innerHTML=P.list.map(v=>P.edit===v.id?
+    `<div class="prow"><input type="text" id="pName" value="${esc(v.name)}" aria-label="Tên giọng"><button class="chip on" data-psave="${esc(v.id)}">Lưu</button></div>`:
+    `<div class="prow"><button class="chip pick${v.id===prefs.pvoice?' on':''}" data-pv="${esc(v.id)}">${esc(v.name)} <small>${MB(v.size)}</small></button><button class="chip" data-pren="${esc(v.id)}">Đổi tên</button><button class="chip" data-pdel="${esc(v.id)}">Xoá</button></div>`).join('')+
+    BUILTIN.filter(b=>!P.list.some(v=>v.id===b.id)).map(b=>`<div class="prow"><button class="chip pick" data-pdl="${b.id}"${P.dl?' disabled':''}>${esc(b.name)} <small>${MB(b.size)}</small></button><button class="chip on" data-pdl="${b.id}"${P.dl?' disabled':''}>${P.dl===b.id?'Đang tải…':'Tải về máy'}</button></div>`).join('');
+  if(P.dl)return renderVbox(voices.filter(isVi).length);
+  const v=curVoice();
+  setPS(!window.indexedDB?'Trình duyệt này không lưu được file giọng.':P.list.length?'Đang dùng giọng '+v.name+'. Máy đã lưu '+P.list.length+' giọng.':'Chưa có giọng Piper nào trên máy. Bấm Tải về máy ở giọng bạn muốn nghe.');
+  renderVbox(voices.filter(isVi).length);
+}
+$('#engines').addEventListener('click',e=>{const b=e.target.closest('[data-en]');if(!b)return;stop();prefs.engine=b.dataset.en;savePrefs();renderPiper()});
+$('#plist').addEventListener('click',async e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.pdl){dlVoice(b.dataset.pdl);return}
+  if(b.dataset.pv){stop();prefs.pvoice=b.dataset.pv;savePrefs();renderPiper();return}
+  if(b.dataset.pren){P.edit=b.dataset.pren;renderPiper();const i=$('#pName');if(i){i.focus();i.select()}return}
+  if(b.dataset.psave){const v=P.list.find(x=>x.id===b.dataset.psave),n=$('#pName').value.trim();if(v&&n)v.name=n.slice(0,40);P.edit=null;try{await IDB.put('voices',P.list)}catch(err){}renderPiper();return}
+  if(b.dataset.pdel){
+    const id=b.dataset.pdel;
+    if(delArm!==id){delArm=id;b.textContent='Bấm lần nữa để xoá';return}
+    delArm=null;stop();if(P.sessId===id)dropSession();if(NAT)NAT.piperDel({id}).catch(()=>{});
+    P.list=P.list.filter(v=>v.id!==id);
+    try{await IDB.del('m:'+id);await IDB.del('c:'+id);await IDB.put('voices',P.list)}catch(err){}
+    if(prefs.pvoice===id){prefs.pvoice=P.list[0]?P.list[0].id:'';savePrefs()}
+    renderPiper();toast('Đã xoá giọng khỏi máy');
+  }
+});
+const NICE={ngochuyen:'Ngọc Huyền',huyenngoc:'Huyền Ngọc',ngochuyennew:'Ngọc Huyền mới'};
+const nice=k=>NICE[k.toLowerCase().replace(/^voices_/,'')]||k.replace(/^voices_/,'');
+const baseOf=n=>n.replace(/\.json$/i,'').replace(/(\.onnx)+$/i,'').replace(/\s*\(\d+\)$/,'');
+$('#pFiles').addEventListener('change',async e=>{
+  for(const f of e.target.files){
+    const isJ=/\.json$/i.test(f.name),isO=!isJ&&/\.onnx$/i.test(f.name);if(!isJ&&!isO)continue;
+    const k=baseOf(f.name);(P.pend[k]=P.pend[k]||{})[isJ?'j':'o']=f;
+  }
+  e.target.value='';
+  let ks=Object.keys(P.pend);
+  const lj=ks.filter(k=>P.pend[k].j&&!P.pend[k].o),lo=ks.filter(k=>P.pend[k].o&&!P.pend[k].j);
+  if(lj.length===1&&lo.length===1){P.pend[lo[0]].j=P.pend[lj[0]].j;delete P.pend[lj[0]];ks=Object.keys(P.pend)}
+  const ready=ks.filter(k=>P.pend[k].j&&P.pend[k].o),errs=[];let added=0,lastId='';
+  for(const k of ready){
+    const {j,o}=P.pend[k];delete P.pend[k];
+    try{
+      const cfg=JSON.parse(await j.text());
+      if(!cfg.audio||!cfg.phoneme_id_map)throw new Error('file .json không phải cấu hình giọng Piper');
+      if(cfg.phoneme_type&&cfg.phoneme_type!=='espeak')throw new Error('kiểu tách âm '+cfg.phoneme_type+' chưa được hỗ trợ');
+      setPS('Đang lưu giọng '+k+' vào máy…');
+      const id='v'+Date.now()+Math.random().toString(36).slice(2,6);
+      await IDB.put('m:'+id,o);await IDB.put('c:'+id,JSON.stringify(cfg));
+      P.list.push({id,name:nice(k),size:o.size});await IDB.put('voices',P.list);
+      added++;lastId=id;
+    }catch(err){errs.push(k+': '+err.message)}
+  }
+  if(added){prefs.engine='piper';prefs.pvoice=lastId;savePrefs()}
+  renderPiper();
+  const left=Object.keys(P.pend).map(k=>k+' (thiếu file '+(P.pend[k].j?'.onnx':'.onnx.json')+')');
+  if(errs.length)setPS('Không lưu được '+errs.join('; '));
+  else if(left.length)setPS((added?'Đã thêm '+added+' giọng. ':'')+'Còn chờ: '+left.join(', ')+'.');
+  if(added)toast('Đã thêm '+added+' giọng. Bấm Nghe thử giọng.');
+});
+
+/* ---- hẹn giờ ---- */
+function setTimer(m){
+  timerMin=m;timerEnd=m>0?Date.now()+m*60000:0;clearInterval(tick);
+  const base=[0,15,30,60],own=m>0&&!base.includes(m);
+  $('#timers').innerHTML=base.map(x=>`<button class="chip${x===m?' on':''}" data-t="${x}">${x?x+' phút':'Không'}</button>`).join('')+
+    `<button class="chip${m===-1?' on':''}" data-t="-1">Hết chương này</button><button class="chip${own?' on':''}" data-t="c">${own?m+' phút':'Tự chọn số phút'}</button>`;
+  const show=()=>{if(m===-1){$('#ptimer').textContent='Tự tắt khi hết chương';return}if(!timerEnd){$('#ptimer').textContent='';return}const left=Math.max(0,Math.ceil((timerEnd-Date.now())/60000));$('#ptimer').textContent='Tự tắt sau '+left+' phút';if(left===0&&playing){stop();setTimer(0);toast('Đã tự tắt theo hẹn giờ')}};
+  show();if(m)tick=setInterval(show,15000);
+}
+$('#timers').addEventListener('click',e=>{const b=e.target.closest('[data-t]');if(!b)return;
+  if(b.dataset.t==='c'){const x=$('#tmBox');x.hidden=!x.hidden;if(!x.hidden){$('#tmMin').value=prefs.tmc||45;$('#tmMin').focus();$('#tmMin').select()}return}
+  $('#tmBox').hidden=true;setTimer(Number(b.dataset.t))});
+function ownTimer(){const v=Math.round(Number($('#tmMin').value));if(!(v>=1&&v<=720)){toast('Nhập số phút từ 1 đến 720');return}
+  prefs.tmc=v;savePrefs();setTimer(v);$('#tmBox').hidden=true;toast('Sẽ tự tắt sau '+v+' phút')}
+$('#tmOk').addEventListener('click',ownTimer);
+$('#tmMin').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();ownTimer()}});
+
+/* ---- giao diện đọc ---- */
+const THEMES=[['auto','Theo app'],['light','Sáng'],['paper','Giấy'],['dark','Tối']];
+function applyLook(){
+  const r=$('#reader');r.className='reader'+(prefs.theme==='auto'?'':' t-'+prefs.theme);
+  /* cả app (trang chính, bảng cài đặt, các bảng chọn) theo cùng nền đã chọn, không chỉ phần chữ truyện */
+  if(prefs.theme==='auto')document.documentElement.removeAttribute('data-theme');else document.documentElement.setAttribute('data-theme',prefs.theme);
+  const t=$('#text').style;t.setProperty('--fs',prefs.fs+'px');t.setProperty('--lh',prefs.lh);t.setProperty('--ls',prefs.ls+'em');
+  $('#fsVal').textContent=prefs.fs+' px';$('#lhVal').textContent=Number(prefs.lh).toFixed(2)+'×';$('#lsVal').textContent=prefs.ls?'+'+Math.round(prefs.ls*1000)/10+'%':'bình thường';
+  $('#fsR').value=prefs.fs;$('#lhR').value=prefs.lh;$('#lsR').value=prefs.ls;$('#fsR2').value=prefs.fs;$('#fsPopVal').textContent=prefs.fs+' px';
+  $('#themes').innerHTML=THEMES.map(([k,n])=>`<button class="chip${k===prefs.theme?' on':''}" data-th="${k}">${n}</button>`).join('');
+}
+$('#themes').addEventListener('click',e=>{const b=e.target.closest('[data-th]');if(!b)return;prefs.theme=b.dataset.th;savePrefs();applyLook()});
+/* thanh trượt chữ: đổi ngay khi kéo, giữ chỗ đang đọc trên màn hình */
+for(const [id,k] of [['#fsR','fs'],['#lhR','lh'],['#lsR','ls']]){
+  $(id).addEventListener('input',e=>{const el=document.querySelector(`.text span[data-i="${si}"]`),top=el?el.getBoundingClientRect().top:null;
+    prefs[k]=Number(e.target.value);applyLook();if(el)window.scrollBy(0,el.getBoundingClientRect().top-top)});
+  $(id).addEventListener('change',savePrefs);
+}
+
+/* ---- bảng ---- */
+let openId=null;
+function openSheet(id){closeSheet();openId=id;$('#shade').hidden=false;$(id).hidden=false}
+function closeSheet(){if(openId)$(openId).hidden=true;openId=null;$('#shade').hidden=true}
+$('#shade').addEventListener('click',closeSheet);
+document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',closeSheet));
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
+$('#openSet').addEventListener('click',()=>openSheet('#setSheet'));
+$('#libSet').addEventListener('click',()=>{renderHid();openSheet('#setSheet')});
+function renderHid(){const n=STORIES.filter(s=>hidden.includes(s.id)).length;$('#hidRow').hidden=!n;$('#hidInfo').textContent=n?'Đã xoá '+n+' truyện mẫu khỏi tủ truyện.':''}
+$('#hidBack').addEventListener('click',()=>{hidden=[];LS.set('dt_hidden',hidden);renderHid();renderLib();toast('Đã hiện lại truyện mẫu')});
+/* danh sách chương: chỉ vẽ những dòng đang thấy, nên truyện hàng chục nghìn chương vẫn mở ngay */
+const CHV={rows:[],h:52,norm:null,normFor:null};
+const fold=x=>String(x).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');
+function chNorm(){if(CHV.normFor!==cur||CHV.norm.length!==cur.chapters.length){CHV.norm=cur.chapters.map(c=>fold(c.t));CHV.normFor=cur}return CHV.norm}
+function chDraw(){
+  const box=$('#chlist'),h=CHV.h,from=Math.max(0,Math.floor(box.scrollTop/h)-6),to=Math.min(CHV.rows.length,from+Math.ceil(box.clientHeight/h)+12);
+  let html=`<div style="height:${CHV.rows.length*h}px"></div>`;
+  for(let k=from;k<to;k++){const i=CHV.rows[k],c=cur.chapters[i];html+=`<button class="${i===ch?'on':''}" data-ch="${i}" style="top:${k*h}px"><small>${i+1}</small><span>${esc(c.t)}</span></button>`}
+  box.innerHTML=html;
+}
+function chFilter(){
+  const q=$('#chq').value.trim(),n=cur.chapters.length;
+  if(!q){CHV.rows=Array.from({length:n},(_,i)=>i);$('#chInfo').textContent=n+' chương. Gõ số để nhảy tới chương đó.'}
+  else{
+    const f=fold(q),norm=chNorm(),num=/^\d+$/.test(q)?Number(q):0,rows=[];
+    if(num>=1&&num<=n)rows.push(num-1);
+    const re=num?new RegExp('(^|\\D)'+q+'(\\D|$)'):null;
+    for(let i=0;i<n;i++){if(i===num-1)continue;if(re?re.test(norm[i]):norm[i].includes(f))rows.push(i)}
+    CHV.rows=rows;$('#chInfo').textContent=rows.length?'Thấy '+rows.length+' chương.':'Không thấy chương nào.';
+  }
+  $('#chlist').scrollTop=0;chDraw();
+}
+function chGo(){
+  const q=$('#chq').value.trim(),n=cur.chapters.length;
+  if(/^\d+$/.test(q)){const k=Number(q);if(k<1||k>n){toast('Truyện có '+n+' chương');return}closeSheet();gotoChapter(k-1);return}
+  if(CHV.rows.length){closeSheet();gotoChapter(CHV.rows[0])}
+}
+$('#openCh').addEventListener('click',()=>{
+  $('#chq').value='';openSheet('#chSheet');chFilter();
+  const k=CHV.rows.indexOf(ch);$('#chlist').scrollTop=Math.max(0,k*CHV.h-$('#chlist').clientHeight/2+CHV.h/2);chDraw();
+});
+$('#chlist').addEventListener('scroll',()=>{if(!CHV.raf)CHV.raf=requestAnimationFrame(()=>{CHV.raf=0;chDraw()})},{passive:true});
+let chT=null;$('#chq').addEventListener('input',()=>{clearTimeout(chT);chT=setTimeout(chFilter,120)});
+$('#chq').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();chGo()}});
+$('#chGo').addEventListener('click',chGo);
+$('#chlist').addEventListener('click',e=>{const b=e.target.closest('[data-ch]');if(!b)return;closeSheet();gotoChapter(Number(b.dataset.ch))});
+
+/* ---- thêm truyện: dán chữ hoặc mở file ---- */
+const plain=s=>{const o=s.lazy?Object.assign({},s,{chapters:s.chapters.map(c=>({t:c.t}))}):Object.assign({},s);delete o.prog;delete o.total;return o};
+async function saveCustom(){
+  try{await IDB.put('stories',custom.map(plain));try{localStorage.removeItem('dt_custom')}catch(e){}}
+  catch(e){LS.set('dt_custom',custom)}
+}
+async function loadCustom(){
+  try{const v=await IDB.get('stories');if(Array.isArray(v)){custom=v;renderLib()}else if(custom.length)await saveCustom()}catch(e){}
+}
+const CH_RE=/^(chương|chuong|hồi|phần|quyển|chapter)\s+[\p{N}IVXLCDM]+/iu;
+function textToChapters(raw){
+  const chapters=[];let curC=null;
+  for(const line of raw.replace(/\r/g,'').split(/\n+/).map(x=>x.trim()).filter(Boolean)){
+    if(CH_RE.test(line)&&line.length<120){curC={t:line,p:[]};chapters.push(curC)}
+    else{if(!curC){curC={t:'Mở đầu',p:[]};chapters.push(curC)}curC.p.push(line)}
+  }
+  const out=[],solo=chapters.length===1&&chapters[0].t==='Mở đầu';
+  for(const c of chapters.filter(c=>c.p.length)){
+    if(c.p.length<=150){out.push(c);continue}
+    for(let i=0;i<c.p.length;i+=120)out.push({t:solo?'Phần '+(i/120+1):c.t+' (phần '+(i/120+1)+')',p:c.p.slice(i,i+120)});
+  }
+  if(out.length===1&&out[0].t==='Mở đầu')out[0].t='Chương 1';
+  return out;
+}
+function newStore(){
+  const id='u'+Date.now(),titles=[];let q=[],w=Promise.resolve(),n=0;
+  const flush=()=>{const batch=q;q=[];w=w.then(()=>IDB.putMany(batch))};
+  return {title:'',count:()=>n,
+    add(c){if(!c.p||!c.p.length)return;q.push(['tx:'+id+':'+n,c.p]);titles.push({t:String(c.t).slice(0,150)});n++;if(q.length>=40)flush()},
+    async finish(fallback){
+      flush();await w;
+      if(!n)throw new Error('không tìm thấy chữ trong file');
+      const s={id,title:(this.title||fallback||'Truyện của tôi').slice(0,120),by:'Truyện của bạn',color:COLORS[custom.length%COLORS.length],lazy:1,chapters:titles};
+      custom.push(s);await saveCustom();
+      closeSheet();renderLib();toast('Đã lưu "'+s.title+'" · '+n+' chương');
+    },
+    async cancel(){try{await w;await IDB.delPrefix('tx:'+id+':')}catch(e){}}};
+}
+async function addStory(title,chapters){const st=newStore();st.title=title;chapters.forEach(c=>st.add(c));await st.finish()}
+$('#addSave').addEventListener('click',()=>{
+  const raw=$('#addText').value.trim();
+  if(raw.length<10){toast('Hãy dán nội dung truyện trước');return}
+  const ok=textToChapters(raw);
+  if(!ok.length){toast('Không tìm thấy nội dung để đọc');return}
+  addStory($('#addTitle').value.trim()||'Truyện của tôi',ok);
+  $('#addText').value='';$('#addTitle').value='';
+});
+function decodeText(u8){
+  if(u8[0]===0xFF&&u8[1]===0xFE)return new TextDecoder('utf-16le').decode(u8);
+  if(u8[0]===0xFE&&u8[1]===0xFF)return new TextDecoder('utf-16be').decode(u8);
+  try{return new TextDecoder('utf-8',{fatal:true}).decode(u8)}catch(e){}
+  try{return new TextDecoder('windows-1258').decode(u8)}catch(e){return new TextDecoder('utf-8').decode(u8)}
+}
+function htmlLines(doc){
+  const body=doc.body||doc.documentElement;if(!body)return [];
+  const BL=/^(P|DIV|H[1-6]|LI|BLOCKQUOTE|PRE|TD|TR|SECTION|ARTICLE|BR|HR|UL|OL|TABLE|DD|DT|HEADER|FOOTER)$/;
+  let out='';
+  const walk=n=>{for(let c=n.firstChild;c;c=c.nextSibling){
+    if(c.nodeType===3)out+=c.data.replace(/\s+/g,' ');
+    else if(c.nodeType===1){const tg=c.tagName.toUpperCase();if(/^(SCRIPT|STYLE|NAV|ASIDE|HEAD|TITLE)$/.test(tg))continue;
+      const bl=BL.test(tg);if(bl)out+='\n';walk(c);if(bl)out+='\n'}}};
+  walk(body);
+  return out.split('\n').map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean);
+}
+async function readEpub(file,st){
+  if(!window.JSZip)await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js');
+  fileHint('Đang mở file EPUB…');
+  const zip=await JSZip.loadAsync(file);
+  const xml=t=>new DOMParser().parseFromString(t,'application/xml');
+  const cont=zip.file('META-INF/container.xml');
+  let opfPath='';
+  if(cont){const rf=xml(await cont.async('string')).querySelector('rootfile');if(rf)opfPath=rf.getAttribute('full-path')||''}
+  if(!opfPath||!zip.file(opfPath)){const f=zip.file(/\.opf$/i)[0];if(!f)throw new Error('file .epub thiếu phần mục lục');opfPath=f.name}
+  const base=opfPath.includes('/')?opfPath.slice(0,opfPath.lastIndexOf('/')+1):'';
+  const opf=xml(await zip.file(opfPath).async('string'));
+  const tEl=opf.getElementsByTagName('dc:title')[0]||opf.querySelector('title');
+  st.title=tEl?tEl.textContent.trim():'';
+  const man={};for(const it of opf.querySelectorAll('manifest > item'))man[it.getAttribute('id')]=it.getAttribute('href');
+  const refs=[...opf.querySelectorAll('spine > itemref')];let n=0,k=0;
+  for(const ref of refs){
+    k++;if(k%50===1)fileHint('Đang đọc '+(st.title||'truyện')+': '+k+' / '+refs.length+' phần… Đừng đóng trang.');
+    const href=man[ref.getAttribute('idref')];if(!href)continue;
+    let path;try{path=decodeURIComponent(new URL(href,'https://x/'+base).pathname.slice(1))}catch(e){continue}
+    const f=zip.file(path);if(!f)continue;
+    const doc=new DOMParser().parseFromString(await f.async('string'),'text/html');
+    const h=doc.querySelector('h1,h2,h3');
+    let lines=htmlLines(doc);if(!lines.length)continue;
+    const t=h?h.textContent.replace(/\s+/g,' ').trim():'';
+    if(t&&lines[0]===t)lines=lines.slice(1);
+    if(!lines.length)continue;
+    n++;
+    const parts=textToChapters(lines.join('\n'));
+    const nh=parts.filter(c=>CH_RE.test(c.t)).length;
+    if(nh>1||(nh===1&&!t))parts.forEach(c=>st.add(c));
+    else for(let i=0;i<lines.length;i+=120)st.add({t:(t||'Phần '+n)+(lines.length>150?' ('+(i/120+1)+')':''),p:lines.slice(i,i+120)});
+  }
+}
+/* ---- nạp truyện nhanh: giải nén và tách chương chạy riêng một luồng, ghi thẳng vào bộ nhớ máy, chương đầu đọc được ngay ---- */
+function dtWorkerMain(){
+  const CH_RE=/^(chương|chuong|hồi|phần|quyển|chapter)\s+[\p{N}IVXLCDM]+/iu;
+  function textToChapters(raw){
+    const chapters=[];let curC=null;
+    for(const line of raw.replace(/\r/g,'').split(/\n+/).map(x=>x.trim()).filter(Boolean)){
+      if(CH_RE.test(line)&&line.length<120){curC={t:line,p:[]};chapters.push(curC)}
+      else{if(!curC){curC={t:'Mở đầu',p:[]};chapters.push(curC)}curC.p.push(line)}
+    }
+    const out=[],solo=chapters.length===1&&chapters[0].t==='Mở đầu';
+    for(const c of chapters.filter(c=>c.p.length)){
+      if(c.p.length<=150){out.push(c);continue}
+      for(let i=0;i<c.p.length;i+=120)out.push({t:solo?'Phần '+(i/120+1):c.t+' (phần '+(i/120+1)+')',p:c.p.slice(i,i+120)});
+    }
+    if(out.length===1&&out[0].t==='Mở đầu')out[0].t='Chương 1';
+    return out;
+  }
+  function decodeText(u8){
+    if(u8[0]===0xFF&&u8[1]===0xFE)return new TextDecoder('utf-16le').decode(u8);
+    if(u8[0]===0xFE&&u8[1]===0xFF)return new TextDecoder('utf-16be').decode(u8);
+    try{return new TextDecoder('utf-8',{fatal:true}).decode(u8)}catch(e){}
+    try{return new TextDecoder('windows-1258').decode(u8)}catch(e){return new TextDecoder('utf-8').decode(u8)}
+  }
+  const ENT={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",nbsp:' ',hellip:'…',ndash:'–',mdash:'—',lsquo:'‘',rsquo:'’',ldquo:'“',rdquo:'”',laquo:'«',raquo:'»',middot:'·',bull:'•',copy:'©',shy:''};
+  const dec=s=>s.indexOf('&')<0?s:s.replace(/&(#[xX][0-9a-fA-F]+|#\d+|[a-zA-Z]+);/g,(m,c)=>{
+    if(c[0]==='#'){const n=c[1]==='x'||c[1]==='X'?parseInt(c.slice(2),16):parseInt(c.slice(1),10);try{return String.fromCodePoint(n)}catch(e){return ''}}
+    const v=ENT[c]??ENT[c.toLowerCase()];return v===undefined?m:v});
+  const BLOCK=/<\/?(?:p|div|h[1-6]|li|blockquote|pre|td|tr|section|article|br|hr|ul|ol|table|dd|dt|header|footer)\b[^>]*>/gi;
+  function htmlParts(h){
+    h=h.replace(/<!--[\s\S]*?-->/g,'');
+    const b=h.search(/<body[\s>]/i);if(b>=0)h=h.slice(b);
+    h=h.replace(/<(script|style|nav|aside|head|title)\b[\s\S]*?<\/\1\s*>/gi,'');
+    const hm=h.match(/<h[123]\b[^>]*>([\s\S]*?)<\/h[123]\s*>/i);
+    const t=hm?dec(hm[1].replace(/<[^>]+>/g,'')).replace(/\s+/g,' ').trim():'';
+    const lines=dec(h.replace(BLOCK,'\n').replace(/<[^>]+>/g,'')).split('\n').map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean);
+    return {t,lines};
+  }
+  const attr=(tag,n)=>{const m=tag.match(new RegExp('\\s'+n+'\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\')','i'));return m?dec(m[1]??m[2]):''};
+  /* đọc mục lục của file zip (EPUB là file zip) */
+  function zipIndex(buf){
+    const dv=new DataView(buf.buffer,buf.byteOffset,buf.byteLength),td=new TextDecoder();
+    let e=-1;for(let i=buf.length-22;i>=Math.max(0,buf.length-65557);i--)if(dv.getUint32(i,true)===0x06054b50){e=i;break}
+    if(e<0)throw new Error('file .epub bị hỏng');
+    const cnt=dv.getUint16(e+10,true),map=new Map();let p=dv.getUint32(e+16,true);
+    for(let i=0;i<cnt&&p+46<=buf.length;i++){
+      if(dv.getUint32(p,true)!==0x02014b50)break;
+      const nl=dv.getUint16(p+28,true),xl=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true);
+      map.set(td.decode(buf.subarray(p+46,p+46+nl)),{m:dv.getUint16(p+10,true),cs:dv.getUint32(p+20,true),lo:dv.getUint32(p+42,true)});
+      p+=46+nl+xl+cl;
+    }
+    return {map,dv};
+  }
+  async function zipText(buf,dv,en){
+    const p=en.lo,s=p+30+dv.getUint16(p+26,true)+dv.getUint16(p+28,true),data=buf.subarray(s,s+en.cs);
+    if(en.m===0)return new TextDecoder().decode(data);
+    if(en.m!==8)throw new Error('file .epub nén kiểu lạ');
+    return new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+  }
+  let db=null;
+  const openDB=()=>db||(db=new Promise((res,rej)=>{const r=indexedDB.open('doc-truyen',1);r.onupgradeneeded=()=>r.result.createObjectStore('f');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}));
+  async function putMany(list){const d=await openDB();return new Promise((res,rej)=>{const tx=d.transaction('f','readwrite'),st=tx.objectStore('f');for(const [k,v] of list)st.put(v,k);tx.oncomplete=()=>res();tx.onerror=()=>rej(tx.error)})}
+  let waitId=null;
+  self.onmessage=async ev=>{
+    const m=ev.data;
+    if(m.op==='id'){if(waitId)waitId(m.id);return}
+    try{
+      if(m.op==='import')await doImport(m);
+      else if(m.op==='backup')await doBackup(m);
+      else if(m.op==='restore')await doRestore(m);
+    }catch(err){postMessage({t:'err',msg:String(err&&err.message||err)})}
+  };
+  /* chương nào xong thì ghi theo từng đợt; đợt đầu nhỏ để mở được truyện thật sớm */
+  async function doImport(m){
+    const file=m.file,buf=new Uint8Array(await file.arrayBuffer());
+    let title='',spine=null,zip=null,base='';
+    if(m.kind==='epub'){
+      if(typeof DecompressionStream!=='function')throw new Error('nostream');
+      zip=zipIndex(buf);const get=n=>zip.map.get(n);
+      let opfPath='';const cont=get('META-INF/container.xml');
+      if(cont){const x=await zipText(buf,zip.dv,cont);const rf=x.match(/<rootfile\b[^>]*>/i);if(rf)opfPath=attr(rf[0],'full-path')}
+      if(!opfPath||!get(opfPath)){opfPath=[...zip.map.keys()].find(k=>/\.opf$/i.test(k))||'';if(!opfPath)throw new Error('file .epub thiếu phần mục lục')}
+      base=opfPath.includes('/')?opfPath.slice(0,opfPath.lastIndexOf('/')+1):'';
+      const opf=await zipText(buf,zip.dv,get(opfPath));
+      const tm=opf.match(/<dc:title\b[^>]*>([\s\S]*?)<\/dc:title>/i)||opf.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
+      title=tm?dec(tm[1].replace(/<[^>]+>/g,'')).replace(/\s+/g,' ').trim():'';
+      const man={};for(const it of opf.match(/<item\b[^>]*>/gi)||[])man[attr(it,'id')]=attr(it,'href');
+      const sp=opf.match(/<spine\b[\s\S]*?<\/spine>/i);
+      spine=[];for(const r of (sp?sp[0]:'').match(/<itemref\b[^>]*>/gi)||[]){
+        const href=man[attr(r,'idref')];if(!href)continue;
+        let path;try{path=decodeURIComponent(new URL(href,'https://x/'+base).pathname.slice(1))}catch(e){continue}
+        const en=get(path);if(en)spine.push(en);
+      }
+      if(!spine.length)throw new Error('không tìm thấy chữ trong file');
+    }
+    postMessage({t:'meta',title,total:spine?spine.length:0});
+    const id=await new Promise(res=>waitId=res);waitId=null;
+    let n=0,q=[],titles=[],firstSent=false,lastPost=0;
+    const flush=async(force)=>{
+      if(!q.length)return;
+      if(!force&&q.length<(firstSent?150:12))return;
+      const batch=q,tb=titles;q=[];titles=[];
+      await putMany(batch);firstSent=true;
+      postMessage({t:'ch',titles:tb,n});
+    };
+    const add=async c=>{if(!c.p||!c.p.length)return;q.push(['tx:'+id+':'+n,c.p]);titles.push({t:String(c.t).slice(0,150)});n++;await flush(false)};
+    if(spine){
+      const W=24,pend=[];let next=0,k=0;
+      const fill=()=>{while(pend.length<W&&next<spine.length)pend.push(zipText(buf,zip.dv,spine[next++]).catch(()=>''))};
+      fill();
+      while(pend.length){
+        const html=await pend.shift();fill();k++;
+        const now=Date.now();if(now-lastPost>400){lastPost=now;postMessage({t:'prog',k,total:spine.length})}
+        if(!html)continue;
+        let {t,lines}=htmlParts(html);if(!lines.length)continue;
+        if(t&&lines[0]===t)lines=lines.slice(1);
+        if(!lines.length)continue;
+        const parts=textToChapters(lines.join('\n'));
+        const nh=parts.filter(c=>CH_RE.test(c.t)).length;
+        if(nh>1||(nh===1&&!t)){for(const c of parts)await add(c)}
+        else for(let i=0;i<lines.length;i+=120)await add({t:(t||'Phần '+k)+(lines.length>150?' ('+(i/120+1)+')':''),p:lines.slice(i,i+120)});
+      }
+    }else{
+      for(const c of textToChapters(decodeText(buf)))await add(c);
+    }
+    await flush(true);
+    postMessage({t:'done',n});
+  }
+  /* sao lưu: cả thư viện (truyện, chỗ đang đọc, cài đặt) vào một file nén */
+  async function doBackup(m){
+    const cs=new CompressionStream('gzip'),w=cs.writable.getWriter(),te=new TextEncoder(),out=new Response(cs.readable).blob();
+    await w.write(te.encode(JSON.stringify(m.meta)+'\n'));
+    const d=await openDB();let done=0;
+    for(const s of m.meta.stories){
+      if(!s.lazy)continue;
+      const pre='tx:'+s.id+':',hi=pre+'\uffff';let lo=pre,open=false;
+      for(;;){
+        const [keys,vals]=await new Promise((res,rej)=>{const st=d.transaction('f').objectStore('f'),rg=IDBKeyRange.bound(lo,hi,open,false),a=st.getAllKeys(rg,400),b=st.getAll(rg,400);
+          b.onsuccess=()=>res([a.result,b.result]);b.onerror=()=>rej(b.error);a.onerror=()=>rej(a.error)});
+        if(!keys.length)break;
+        let chunk='';for(let i=0;i<keys.length;i++)chunk+=JSON.stringify([s.id,Number(keys[i].slice(pre.length)),vals[i]])+'\n';
+        await w.write(te.encode(chunk));lo=keys[keys.length-1];open=true;
+        if(keys.length<400)break;
+      }
+      done++;postMessage({t:'prog',k:done,total:m.meta.stories.length});
+    }
+    await w.close();
+    postMessage({t:'done',blob:await out});
+  }
+  async function doRestore(m){
+    const rd=m.file.stream().pipeThrough(new DecompressionStream('gzip')).pipeThrough(new TextDecoderStream()).getReader();
+    let rest='',meta=null,q=[],n=0;
+    for(;;){
+      const {value,done}=await rd.read();
+      if(value)rest+=value;
+      let i;while((i=rest.indexOf('\n'))>=0){
+        const line=rest.slice(0,i);rest=rest.slice(i+1);if(!line)continue;
+        if(!meta){meta=JSON.parse(line);if(!meta||meta.kind!=='doc-truyen-backup')throw new Error('đây không phải file sao lưu của app');continue}
+        const [sid,ix,p]=JSON.parse(line);q.push(['tx:'+sid+':'+ix,p]);n++;
+        if(q.length>=300){await putMany(q);q=[];postMessage({t:'prog',k:n})}
+      }
+      if(done)break;
+    }
+    if(q.length)await putMany(q);
+    if(!meta)throw new Error('file sao lưu trống');
+    postMessage({t:'done',meta,n});
+  }
+}
+let dtW=null;
+function dtWorker(){return dtW||(dtW=new Worker(URL.createObjectURL(new Blob(['('+dtWorkerMain.toString()+')()'],{type:'text/javascript'}))))}
+/* chạy một việc trong luồng riêng; on(m) nhận tin tiến độ */
+function dtRun(msg,on){
+  return new Promise((res,rej)=>{
+    let w;try{w=dtWorker()}catch(e){rej(e);return}
+    w.onmessage=ev=>{const m=ev.data;if(m.t==='done')res(m);else if(m.t==='err')rej(new Error(m.msg));else{try{const r=on&&on(m);if(r&&r.then)r.then(id=>w.postMessage({op:'id',id}))}catch(e){}}};
+    w.onerror=e=>{dtW=null;rej(new Error(e.message||'lỗi luồng nạp'))};
+    w.postMessage(msg);
+  });
+}
+
+/* các đoạn chữ -> chương: ưu tiên dòng "Chương ...", nếu không có thì theo từng phần của file */
+function groupsToChapters(groups){
+  const flat=textToChapters(groups.map(g=>g.lines.join('\n')).join('\n'));
+  if(flat.filter(c=>CH_RE.test(c.t)).length>1)return flat;
+  const out=[];let n=0;
+  for(const g of groups){if(!g.lines.length)continue;n++;
+    for(let i=0;i<g.lines.length;i+=120)out.push({t:(g.t||'Phần '+n)+(g.lines.length>150?' ('+(i/120+1)+')':''),p:g.lines.slice(i,i+120)})}
+  return out.length>1?out:flat;
+}
+function fileHint(m){$('#addFileHint').textContent=m}
+async function readPdf(file){
+  if(!window.pdfjsLib)await loadScript('pdfjs/pdf.min.js');
+  pdfjsLib.GlobalWorkerOptions.workerSrc=new URL('pdfjs/pdf.worker.min.js',location.href).href;
+  const pdf=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false}).promise;
+  let title='';try{const m=await pdf.getMetadata();title=(m.info&&m.info.Title||'').trim()}catch(e){}
+  const paras=[];let buf='',chars=0;
+  const flush=()=>{const x=buf.replace(/\s+/g,' ').trim();if(x)paras.push(x);buf=''};
+  for(let n=1;n<=pdf.numPages;n++){
+    if(n%5===1)fileHint('Đang đọc PDF: trang '+n+' / '+pdf.numPages+'…');
+    const tc=await(await pdf.getPage(n)).getTextContent();
+    const lines=[];let line='',ly=null,py=null,g=0;
+    const push=()=>{if(line)lines.push({s:line,g});py=ly;line=''};
+    for(const it of tc.items){
+      if(!('str' in it))continue;
+      const y=it.transform[5],h=Math.abs(it.transform[3])||10;
+      if(line&&ly!==null&&Math.abs(y-ly)>h*0.5)push();
+      if(!line)g=py===null?0:Math.abs(py-y)/h;
+      line+=it.str;ly=y;
+      if(it.hasEOL)push();
+    }
+    push();
+    for(const l of lines){
+      const t=l.s.replace(/\s+/g,' ').trim();if(!t)continue;chars+=t.length;
+      if(/^\d{1,4}$/.test(t))continue;           /* bỏ số trang */
+      if(CH_RE.test(t)&&t.length<120){flush();paras.push(t);continue}
+      if(buf&&(/[.!?…:"”»]$/.test(buf.trim())||l.g>1.9))flush();
+      buf+=(buf&&!buf.endsWith('-')?' ':'')+t;
+    }
+  }
+  flush();
+  if(chars<20*Math.min(pdf.numPages,5))throw new Error('PDF này là ảnh chụp, không có chữ để đọc');
+  return {title,chapters:textToChapters(paras.join('\n'))};
+}
+/* MOBI, PRC, AZW3: giải nén PalmDOC ngay trên máy */
+function palmdoc(d){
+  const out=new Uint8Array(d.length*8);let o=0,i=0;
+  while(i<d.length){
+    const c=d[i++];
+    if(c>=1&&c<=8){for(let k=0;k<c&&i<d.length;k++)out[o++]=d[i++]}
+    else if(c<0x80)out[o++]=c;
+    else if(c>=0xC0){out[o++]=32;out[o++]=c^0x80}
+    else if(i<d.length){const x=(c<<8)|d[i++],dist=(x>>3)&0x7FF,len=(x&7)+3;for(let k=0;k<len;k++){out[o]=out[o-dist];o++}}
+  }
+  return out.subarray(0,o);
+}
+async function readMobi(file){
+  const b=new Uint8Array(await file.arrayBuffer()),dv=new DataView(b.buffer);
+  if(b.length<86)throw new Error('file quá nhỏ');
+  const kind=String.fromCharCode(...b.subarray(60,68)),nrec=dv.getUint16(76);
+  const off=i=>dv.getUint32(78+i*8),rec=i=>b.subarray(off(i),i+1<nrec?off(i+1):b.length);
+  if(kind!=='BOOKMOBI'&&kind!=='TEXtREAd')throw new Error('không phải file MOBI, PRC hoặc AZW3');
+  const r0=rec(0),h=new DataView(r0.buffer,r0.byteOffset,r0.length);
+  const comp=h.getUint16(0),textLen=h.getUint32(4),ntext=h.getUint16(8),enc=h.getUint16(12);
+  if(enc)throw new Error('file có khoá bản quyền (DRM), trang không mở được');
+  if(comp===17480)throw new Error('file dùng kiểu nén HUFF/CDIC, trang chưa mở được');
+  const isMobi=r0.length>20&&String.fromCharCode(...r0.subarray(16,20))==='MOBI';
+  let codepage=1252,flags=0,title='',ver=0,fdst=0xFFFFFFFF;
+  if(isMobi){
+    const hl=h.getUint32(20);codepage=h.getUint32(28);ver=h.getUint32(36);
+    const to=h.getUint32(0x54),tl=h.getUint32(0x58);
+    if(to+tl<=r0.length)title=new TextDecoder(codepage===65001?'utf-8':'windows-1252').decode(r0.subarray(to,to+tl));
+    if(hl>=0xE4&&r0.length>=0xF4)flags=h.getUint16(0xF2);
+    if(ver>=8&&r0.length>=0xC4)fdst=h.getUint32(0xC0);
+  }
+  const trail=d=>{let n=0,f=flags>>1,size=d.length;
+    const entry=end=>{let pos=0,r=0;for(;;){const v=d[end-1];r|=(v&0x7F)<<pos;pos+=7;end--;if((v&0x80)||pos>=28||end<=0)return r}};
+    while(f){if(f&1)n+=entry(size-n);f>>=1}
+    if(flags&1)n+=(d[size-n-1]&3)+1;
+    return n};
+  const parts=[];let tot=0;
+  for(let i=1;i<=ntext&&i<nrec;i++){
+    if(i%50===1)fileHint('Đang giải nén: '+i+' / '+ntext+'…');
+    let d=rec(i);d=d.subarray(0,d.length-trail(d));
+    const u=comp===2?palmdoc(d):d;parts.push(u);tot+=u.length;
+  }
+  let all=new Uint8Array(tot),o=0;for(const u of parts){all.set(u,o);o+=u.length}
+  all=all.subarray(0,Math.min(tot,textLen));
+  if(fdst<nrec){const f=rec(fdst);if(String.fromCharCode(...f.subarray(0,4))==='FDST'){const fv=new DataView(f.buffer,f.byteOffset,f.length);all=all.subarray(fv.getUint32(12),fv.getUint32(16))}}
+  let text=codepage===65001?new TextDecoder('utf-8').decode(all):decodeText(all);
+  if(!isMobi||!/<\w+[^>]*>/.test(text))return {title,chapters:textToChapters(text)};
+  const groups=text.split(/<mbp:pagebreak[^>]*>/i).map(piece=>{
+    const doc=new DOMParser().parseFromString(piece,'text/html');const hh=doc.querySelector('h1,h2,h3');
+    let lines=htmlLines(doc);const t=hh?hh.textContent.replace(/\s+/g,' ').trim():'';
+    if(t&&lines[0]===t)lines=lines.slice(1);return {t,lines}});
+  return {title,chapters:groupsToChapters(groups)};
+}
+let importing=null;
+/* nạp nhanh (EPUB, TXT): luồng riêng giải nén và ghi; có vài chương là hiện truyện trong tủ để đọc ngay, phần sau nạp ngầm */
+async function fastImport(f,kind,name){
+  const hint=$('#addFileHint'),t0=performance.now();let s=null,oldN=0,shown=false,saveAt=0,drawAt=0;
+  window.__imp={};
+  const draw=force=>{const now=Date.now();if(!force&&now-drawAt<800)return;drawAt=now;
+    if(!$('#lib').hidden)renderLib();if(cur===s&&!$('#reader').hidden)mark();
+    if(s)fileHint('Đang nạp "'+s.title+'": '+s.chapters.length.toLocaleString('vi-VN')+' chương'+(s.total?' · '+Math.round((s.prog||0)/s.total*100)+'%':'')+'. Bạn đọc được ngay trong tủ truyện.')};
+  try{
+    const r=await dtRun({op:'import',file:f,kind},m=>{
+      if(m.t==='meta'){
+        const title=(m.title||name||'Truyện của tôi').slice(0,120),old=custom.find(x=>x.lazy&&x.title===title);
+        if(old){oldN=old.chapters.length;if(cur===old){stop();goLib()}s=old}
+        else s={id:'u'+Date.now(),title,by:'Truyện của bạn',color:COLORS[custom.length%COLORS.length],lazy:1,chapters:[]};
+        s.loading=1;s.total=m.total;s.prog=0;importing=s;
+        return Promise.resolve(s.id);
+      }
+      if(!s)return;
+      if(m.t==='prog'){s.prog=m.k;draw()}
+      else if(m.t==='ch'){
+        if(!shown){shown=true;s.chapters=[];if(!custom.includes(s))custom.push(s);window.__imp.first=Math.round(performance.now()-t0);
+          saveCustom();closeSheet();renderLib();toast('Đã thêm "'+s.title+'". Mở đọc được ngay, phần sau đang nạp tiếp')}
+        for(const t of m.titles)s.chapters.push(t);
+        const now=Date.now();if(now-saveAt>4000){saveAt=now;saveCustom()}
+        draw();
+      }
+    });
+    s.loading=0;
+    if(oldN>r.n){const d=[];for(let i=r.n;i<oldN;i++)d.push(IDB.del('tx:'+s.id+':'+i));await Promise.all(d).catch(()=>{})}
+    importing=null;await saveCustom();renderLib();if(cur===s&&!$('#reader').hidden)mark();
+    window.__imp.done=Math.round(performance.now()-t0);
+    toast('Đã nạp xong "'+s.title+'" · '+r.n.toLocaleString('vi-VN')+' chương');
+    hint.textContent='Mở được file TXT, EPUB, PDF, MOBI, PRC và AZW3 không có khoá bản quyền (DRM).';
+    return true;
+  }catch(err){
+    importing=null;
+    if(!shown&&err.message==='nostream')return false;
+    if(s&&shown){await saveCustom();renderLib()}
+    hint.textContent='Không mở được file: '+err.message;if(shown)toast('Nạp dở "'+s.title+'": '+err.message);
+    return true;
+  }
+}
+$('#addFile').addEventListener('change',async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  if(importing){toast('Đang nạp truyện khác, chờ xong rồi thêm tiếp');return}
+  const hint=$('#addFileHint'),name=f.name.replace(/\.\w+$/,'').replace(/[_]+/g,' ').trim();
+  const ext=(f.name.match(/\.(\w+)$/)||[,''])[1].toLowerCase();
+  const isEpub=ext==='epub'||f.type==='application/epub+zip',isPdf=ext==='pdf'||f.type==='application/pdf',isMobi=['mobi','prc','azw','azw3','pdb'].includes(ext);
+  hint.textContent='Đang đọc file '+f.name+'…';
+  if(!isPdf&&!isMobi&&window.Worker&&typeof DecompressionStream==='function'){
+    importing=true;
+    let ok=false;try{ok=await fastImport(f,isEpub?'epub':'txt',name)}catch(err){ok=false}
+    if(ok)return;
+  }
+  importing=true;
+  const st=newStore();
+  try{
+    if(isEpub)await readEpub(f,st);
+    else{
+      let r=null;
+      if(isPdf)r=await readPdf(f);
+      else if(isMobi)r=await readMobi(f);
+      else r={title:'',chapters:textToChapters(decodeText(new Uint8Array(await f.arrayBuffer())))};
+      st.title=r.title;r.chapters.forEach(c=>st.add(c));
+    }
+    fileHint('Đang lưu vào máy…');
+    await st.finish(name);
+    hint.textContent='Mở được file TXT, EPUB, PDF, MOBI, PRC và AZW3 không có khoá bản quyền (DRM).';
+  }catch(err){st.cancel();hint.textContent='Không mở được file: '+err.message}
+  importing=null;
+});
+
+/* ---- sao lưu và khôi phục cả thư viện ---- */
+function b64(u8){let s='';for(let i=0;i<u8.length;i+=0x8000)s+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000));return btoa(s)}
+const bkHint=m=>{$('#bkHint').textContent=m;if(!$('#addSheet').hidden)fileHint(m)};
+let bkBusy=false;
+$('#bkSave').addEventListener('click',async()=>{
+  if(bkBusy||importing){toast(importing?'Chờ nạp truyện xong rồi sao lưu':'Đang sao lưu');return}
+  bkBusy=true;
+  try{
+    const meta={kind:'doc-truyen-backup',v:1,at:new Date().toISOString(),web:window.__DT_WEB||'',stories:custom.map(plain),pos,last,prefs,hidden,filters:FL};
+    bkHint('Đang sao lưu…');
+    const r=await dtRun({op:'backup',meta},m=>{if(m.t==='prog')bkHint('Đang sao lưu: '+m.k+' / '+m.total+' truyện…')});
+    const d=new Date(),pad=x=>String(x).padStart(2,'0'),name='doc-truyen-sao-luu-'+d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'-'+pad(d.getHours())+pad(d.getMinutes())+'.dtbak';
+    const DT=window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.DocTruyen;
+    const mb=(r.blob.size/1048576).toFixed(1);
+    if(DT&&typeof DT.saveOpen==='function'){
+      const u8=new Uint8Array(await r.blob.arrayBuffer());
+      await DT.saveOpen({name,mime:'application/octet-stream'});
+      for(let i=0;i<u8.length;i+=786432){await DT.saveChunk({data:b64(u8.subarray(i,i+786432))});bkHint('Đang ghi file: '+Math.round(Math.min(u8.length,i+786432)/u8.length*100)+'%')}
+      await DT.saveClose();
+      bkHint('Đã lưu file '+name+' ('+mb+' MB) vào thư mục Tải xuống (Download) của máy. Cài lại app thì bấm Khôi phục từ file và chọn file này.');
+    }else{
+      const a=document.createElement('a');a.href=URL.createObjectURL(r.blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+      bkHint('Đã tạo file '+name+' ('+mb+' MB).');
+    }
+    toast('Đã sao lưu thư viện');
+  }catch(err){bkHint('Chưa sao lưu được: '+err.message)}
+  bkBusy=false;
+});
+$('#bkFile').addEventListener('change',async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  if(bkBusy||importing){toast('Chờ việc đang làm xong đã');return}
+  bkBusy=true;const t0=performance.now();
+  try{
+    bkHint('Đang khôi phục từ '+f.name+'…');
+    const r=await dtRun({op:'restore',file:f},m=>{if(m.t==='prog')bkHint('Đang khôi phục: '+m.k.toLocaleString('vi-VN')+' chương…')});
+    const M=r.meta;
+    for(const st of M.stories||[]){if(!st||!st.id)continue;delete st.prog;delete st.total;const i=custom.findIndex(x=>x.id===st.id);if(i>=0)custom[i]=st;else custom.push(st)}
+    Object.assign(pos,M.pos||{});LS.set('dt_pos',pos);
+    if(M.last){last=M.last;LS.set('dt_last',last)}
+    if(Array.isArray(M.hidden)){hidden=M.hidden;LS.set('dt_hidden',hidden)}
+    if(M.prefs){Object.assign(prefs,M.prefs);savePrefs();applyLook();setRate(prefs.rate);if(typeof renderPiper==='function')renderPiper()}
+    if(M.filters){FL.ad=M.filters.ad!==false;const key=r=>r.m+'|'+r.s;const g=new Map(FL.g.map(x=>[key(x),x]));(M.filters.g||[]).forEach(x=>g.set(key(x),x));FL.g=[...g.values()];Object.assign(FL.st,M.filters.st||{});saveFL()}
+    await saveCustom();renderLib();renderFL();
+    window.__bk={restore:Math.round(performance.now()-t0)};
+    const n=(M.stories||[]).length;
+    bkHint('Đã khôi phục '+n+' truyện và chỗ đang đọc.');closeSheet();toast('Đã khôi phục '+n+' truyện');
+  }catch(err){bkHint('Không khôi phục được: '+err.message)}
+  bkBusy=false;
+});
+
+/* ---- bảng lọc chữ ---- */
+const readerCur=()=>cur&&!$('#reader').hidden?cur:null;
+const MODE={eq:'Ẩn dòng giống hệt',has:'Ẩn dòng có chữ',cut:'Chỉ xoá chữ'};
+function renderFL(){
+  $('#fAd').classList.toggle('on',FL.ad);$('#fAd').textContent=(FL.ad?'Đang tự bỏ':'Tự bỏ')+' dòng QUẢNG CÁO';
+  const rc=readerCur(),mine=rc?(FL.st[rc.id]||[]):[];
+  const row=(r,i,sc)=>`<div><span title="${esc(r.s)}">${esc(r.s)}</span><small>${MODE[r.m]||''} · ${sc==='g'?'mọi truyện':'truyện này'}</small><button class="ib" data-fdel="${sc}:${i}" aria-label="Bỏ lọc ${esc(r.s)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`;
+  $('#fList').innerHTML=mine.map((r,i)=>row(r,i,'st')).join('')+FL.g.map((r,i)=>row(r,i,'g')).join('');
+  $('#fScope').querySelector('[value=st]').disabled=!rc;if(!rc)$('#fScope').value='g';
+}
+/* đổi bộ lọc: vẽ lại chương đang đọc, giữ đúng câu đang nghe */
+function filtersChanged(){
+  saveFL();renderFL();if(typeof pClear==='function')pClear();
+  if(!cur||$('#reader').hidden||!cur.chapters[ch]||!cur.chapters[ch].p)return;
+  const was=sents[si];renderChapter();const k=sents.indexOf(was);si=k>=0?k:Math.min(si,Math.max(0,sents.length-1));savePos();mark();
+  if(playing)speak();
+}
+function addRule(text,m,sc){
+  const t=String(text||'').replace(/\s+/g,' ').trim();if(!t){toast('Nhập chữ cần lọc trước');return false}
+  const rc=readerCur();if(sc==='st'&&!rc)sc='g';
+  const list=sc==='g'?FL.g:(FL.st[rc.id]=FL.st[rc.id]||[]);
+  if(!list.some(r=>r.m===m&&r.s===t))list.push({s:t.slice(0,300),m});
+  filtersChanged();return true;
+}
+$('#fAd').addEventListener('click',()=>{FL.ad=!FL.ad;filtersChanged()});
+$('#fAdd').addEventListener('click',()=>{if(addRule($('#fText').value,$('#fMode').value,$('#fScope').value)){$('#fText').value='';toast('Đã thêm vào bộ lọc')}});
+$('#fList').addEventListener('click',e=>{const b=e.target.closest('[data-fdel]');if(!b)return;const [sc,i]=b.dataset.fdel.split(':');
+  const rc=readerCur(),list=sc==='g'?FL.g:(rc&&FL.st[rc.id]||[]);list.splice(Number(i),1);if(sc==='st'&&rc&&!list.length)delete FL.st[rc.id];filtersChanged()});
+$('#openSet').addEventListener('click',renderFL);$('#libSet').addEventListener('click',renderFL);
+/* giữ ngón tay lên một dòng: mở bảng lọc dòng đó */
+let lpT=null,lpX=0,lpY=0,lpDone=false,lineText='',lineSc='st';
+$('#text').addEventListener('contextmenu',e=>e.preventDefault());
+$('#text').addEventListener('pointerdown',e=>{
+  lpDone=false;const p=e.target.closest('p[data-k]');if(!p||e.button>0)return;lpX=e.clientX;lpY=e.clientY;clearTimeout(lpT);
+  lpT=setTimeout(()=>{lpDone=true;try{navigator.vibrate&&navigator.vibrate(15)}catch(_){}
+    lineText=paras[Number(p.dataset.k)]||p.textContent;$('#lineQ').textContent=lineText;$('#lineTxt').value=lineText;
+    lineSc='st';$('#lineScope').querySelectorAll('[data-sc]').forEach(b=>b.classList.toggle('on',b.dataset.sc===lineSc));
+    openSheet('#lineSheet')},550);
+});
+const lpCancel=()=>clearTimeout(lpT);
+$('#text').addEventListener('pointermove',e=>{if(Math.abs(e.clientX-lpX)>10||Math.abs(e.clientY-lpY)>10)lpCancel()},{passive:true});
+['pointerup','pointercancel','pointerleave'].forEach(t=>$('#text').addEventListener(t,lpCancel));
+window.addEventListener('scroll',lpCancel,{passive:true});
+$('#lineScope').addEventListener('click',e=>{const b=e.target.closest('[data-sc]');if(!b)return;lineSc=b.dataset.sc;$('#lineScope').querySelectorAll('[data-sc]').forEach(x=>x.classList.toggle('on',x===b))});
+const lineDone=m=>{closeSheet();toast(m+(lineSc==='g'?' ở mọi truyện':' ở cả truyện này'))};
+$('#lineEq').addEventListener('click',()=>{if(addRule(lineText,'eq',lineSc))lineDone('Đã ẩn dòng này')});
+$('#lineHas').addEventListener('click',()=>{if(addRule($('#lineTxt').value,'has',lineSc))lineDone('Đã ẩn mọi dòng có chữ đó')});
+$('#lineCut').addEventListener('click',()=>{if(addRule($('#lineTxt').value,'cut',lineSc))lineDone('Đã xoá chữ đó')});
+
+/* ---- kho trên Drive: tải truyện và giọng đọc từ thư mục Drive riêng của bạn qua Google Apps Script (xem kho-drive/) ---- */
+const KHO={cfg:LS.get('dt_kho',null),got:LS.get('dt_kho_got',{}),items:[],busy:null,loaded:false};
+function khoParse(code){
+  code=String(code||'').replace(/\s+/g,'');
+  if(!/^KHO1\./.test(code))throw new Error('mã phải bắt đầu bằng KHO1.');
+  let b=code.slice(5).replace(/-/g,'+').replace(/_/g,'/');while(b.length%4)b+='=';
+  let o;try{o=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b),c=>c.charCodeAt(0))))}catch(e){throw new Error('mã bị thiếu hoặc sai, hãy chép lại cả mã')}
+  if(!o||!o.k||!(/^https:\/\//.test(o.u)||/^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(o.u)))throw new Error('mã không đúng');
+  return {u:o.u,k:o.k};
+}
+async function khoGet(q){
+  const url=KHO.cfg.u+'?'+new URLSearchParams(Object.assign({k:KHO.cfg.k},q));
+  let r;try{r=await fetch(url,{cache:'no-store'})}catch(e){throw new Error('không kết nối được, hãy kiểm tra mạng')}
+  const t=await r.text();let j;
+  try{j=JSON.parse(t)}catch(e){throw new Error(/<html/i.test(t)?'script chưa mở cho Bất kỳ ai truy cập hoặc link đã đổi':'kho trả lời lạ ('+r.status+')')}
+  if(!j.ok)throw new Error(j.error||'kho báo lỗi');
+  return j;
+}
+function khoHas(it){const g=KHO.got[it.id];return !!g&&(it.kind==='voice'?P.list.some(v=>v.id===g):custom.some(s=>s.id===g))}
+function khoStat(m){$('#khoStat').textContent=m}
+function renderKho(){
+  const on=!!KHO.cfg;$('#khoSet').hidden=on;$('#khoTools').hidden=!on;
+  if(!on){$('#khoList').innerHTML='';khoStat('');return}
+  $('#khoList').innerHTML=KHO.items.map(it=>{const has=khoHas(it);return `<div class="prow"><div class="pick"><b>${esc(it.name)}</b><br><small>${it.kind==='voice'?'Giọng đọc':it.chapters+' chương'}${it.by?' · '+esc(it.by):''} · ${MB(it.size)}</small></div>`+
+    `<button class="chip${has?'':' on'}" data-kdl="${esc(it.id)}"${KHO.busy||has?' disabled':''}>${KHO.busy===it.id?'Đang tải…':has?'Đã có trên máy':'Tải về'}</button></div>`}).join('');
+}
+async function khoList(){
+  if(!KHO.cfg)return renderKho();
+  khoStat('Đang xem kho…');
+  try{
+    const j=await khoGet({a:'list'});KHO.loaded=true;
+    KHO.items=j.items.sort((a,b)=>a.kind.localeCompare(b.kind)||a.name.localeCompare(b.name,'vi'));
+    const nS=KHO.items.filter(x=>x.kind==='story').length,nV=KHO.items.length-nS;
+    khoStat(KHO.items.length?'Kho có '+nS+' truyện và '+nV+' giọng đọc.':'Kho chưa có gì. Hãy thêm truyện từ app Kho truyện trên máy tính.');
+  }catch(e){khoStat('Không xem được kho: '+e.message)}
+  renderKho();
+}
+async function khoFetch(it,label){
+  const parts=[];let got=0;
+  for(let i=0;i<it.parts;i++){
+    let j;
+    for(let n=1;;n++){try{j=await khoGet({a:'part',id:it.id,i});break}catch(e){if(n>=3)throw e;await new Promise(r=>setTimeout(r,1500*n))}}
+    const bin=atob(j.data),u=new Uint8Array(bin.length);for(let x=0;x<bin.length;x++)u[x]=bin.charCodeAt(x);
+    parts.push(u);got+=u.length;khoStat(label+': '+MB(got)+' / '+MB(it.size));
+  }
+  if(got!==it.size)throw new Error('tải về không đủ ('+MB(got)+')');
+  const blob=new Blob(parts);
+  if(it.sha256&&window.crypto&&crypto.subtle){
+    const h=[...new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer()))].map(b=>b.toString(16).padStart(2,'0')).join('');
+    if(h!==it.sha256)throw new Error('file tải về bị hỏng, hãy thử lại');
+  }
+  return blob;
+}
+/* gói truyện: gzip, dòng 1 là {v,title,by,chapters}, mỗi dòng sau là một chương {t,p} */
+async function khoStory(it,blob){
+  if(!window.DecompressionStream||!window.TextDecoderStream)throw new Error('máy chưa giải nén được, hãy cập nhật Android System WebView');
+  const rd=blob.stream().pipeThrough(new DecompressionStream('gzip')).pipeThrough(new TextDecoderStream()).getReader();
+  const st=newStore();let head=null,buf='',n=0;
+  const line=l=>{
+    if(!l.trim())return;const o=JSON.parse(l);
+    if(!head){if(o.v!==1)throw new Error('gói truyện mới hơn app, hãy cập nhật app');head=o;st.title=o.title||it.name;return}
+    st.add({t:o.t,p:o.p});if(++n%300===0)khoStat('Đang lưu '+it.name+': '+n+' / '+(head.chapters||it.chapters)+' chương…');
+  };
+  try{
+    for(;;){const {done,value}=await rd.read();if(done)break;buf+=value;let k;while((k=buf.indexOf('\n'))>=0){line(buf.slice(0,k));buf=buf.slice(k+1)}}
+    line(buf);
+    if(!head)throw new Error('gói truyện rỗng');
+    await st.finish(it.name);
+  }catch(e){await st.cancel();throw e}
+  const s=custom[custom.length-1];
+  if(head.by){s.by=head.by;await saveCustom();renderLib()}
+  return s.id;
+}
+async function khoVoice(it,blob){
+  const cfg=JSON.parse((await khoGet({a:'info',id:it.id})).info||'null');
+  if(!cfg||!cfg.audio||!cfg.phoneme_id_map)throw new Error('kho thiếu cấu hình giọng (.onnx.json)');
+  if(cfg.phoneme_type&&cfg.phoneme_type!=='espeak')throw new Error('kiểu tách âm '+cfg.phoneme_type+' chưa được hỗ trợ');
+  const id='k'+Date.now();
+  await IDB.put('m:'+id,blob);await IDB.put('c:'+id,JSON.stringify(cfg));
+  P.list.push({id,name:it.name,size:blob.size});await IDB.put('voices',P.list);
+  keepStore();prefs.engine='piper';prefs.pvoice=id;savePrefs();renderPiper();
+  return id;
+}
+$('#khoOpen').addEventListener('click',()=>{openSheet('#khoSheet');renderKho();if(KHO.cfg)khoList()});
+$('#khoSave').addEventListener('click',async()=>{
+  let c;try{c=khoParse($('#khoCode').value)}catch(e){khoStat('Chưa kết nối được: '+e.message);return}
+  const old=KHO.cfg;KHO.cfg=c;khoStat('Đang kết nối…');
+  try{await khoGet({a:'list'})}catch(e){KHO.cfg=old;khoStat('Chưa kết nối được: '+e.message);return}
+  LS.set('dt_kho',c);$('#khoCode').value='';khoList();
+});
+$('#khoRe').addEventListener('click',khoList);
+$('#khoForget').addEventListener('click',()=>{KHO.cfg=null;KHO.items=[];LS.set('dt_kho',null);renderKho();khoStat('Dán mã kết nối mới từ app máy tính.')});
+$('#khoList').addEventListener('click',async e=>{
+  const b=e.target.closest('[data-kdl]');if(!b||KHO.busy)return;
+  const it=KHO.items.find(x=>x.id===b.dataset.kdl);if(!it)return;
+  if(it.kind==='story'&&importing){khoStat('Đang thêm một truyện khác, đợi xong rồi tải.');return}
+  KHO.busy=it.id;if(it.kind==='story')importing=true;renderKho();
+  try{
+    const blob=await khoFetch(it,'Đang tải '+it.name);
+    khoStat('Đang lưu '+it.name+' vào máy…');
+    const lid=it.kind==='voice'?await khoVoice(it,blob):await khoStory(it,blob);
+    KHO.got[it.id]=lid;LS.set('dt_kho_got',KHO.got);
+    if(it.kind==='story')openSheet('#khoSheet');
+    khoStat(it.kind==='voice'?'Đã tải giọng '+it.name+'. Giọng này đang được chọn để đọc.':'Đã tải '+it.name+'. Truyện đã nằm trong tủ truyện.');
+  }catch(err){khoStat('Không tải được '+it.name+': '+err.message)}
+  if(it.kind==='story')importing=false;
+  KHO.busy=null;renderKho();
+});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)savePos()});
+window.addEventListener('pagehide',savePos);
+setRate(prefs.rate);applyLook();setTimer(0);renderLib();renderPiper();loadList().then(()=>{renderPiper();if(P.list.length)keepStore();
+  /* mở sẵn giọng ngay khi mở app, để lúc vào truyện bấm đọc là có tiếng */
+  if(prefs.engine==='piper'&&curVoice())setTimeout(()=>{if(!P.sess)ensurePiper().then(()=>{window.__pready=performance.now()}).catch(()=>{})},200)});const kCustom=loadCustom();
+
+/* ======== phần của app Kỳ Kỳ: chèn vào cuối mã của trang nên dùng được mọi biến của trang ======== */
+if(window.KyNative){
+const K=window.KyNative;
+const KC={den:1,meo:1};                                  /* truyện mẫu có ảnh bìa vẽ sẵn */
+const readerOn=()=>!$('#reader').hidden;
+const bookOf=s=>{const g=progress(s);return {id:s.id,title:s.title,by:s.by||'',color:s.color||'#0f3b46',pct:g.pct,note:g.txt,ch:(pos[s.id]?.c||0)+1,chs:s.chapters.length,ct:s.chapters[pos[s.id]?.c||0]?.t||''}};
+
+/* ---- báo trạng thái về app: đang đọc câu nào, tủ truyện có gì ---- */
+let kLast='',kLib='',kT=null,kReady=false;
+function kState(){
+  const s=cur?Object.assign(bookOf(cur),{ch:ch+1,ct:cur.chapters[ch]?.t||'',si,n:sents.length}):null;
+  const j=JSON.stringify({playing,reader:readerOn(),bg:getComputedStyle(readerOn()?$('#reader'):document.body).backgroundColor,cur:s});
+  if(j!==kLast){kLast=j;K.state(j)}
+}
+function kBooks(){clearTimeout(kT);kT=setTimeout(()=>{if(!kReady)return;const j=JSON.stringify(all().map(bookOf));if(j!==kLib){kLib=j;K.books(j,last&&find(last)?last:'')}},150)}
+{const o=ui;ui=function(){o();kState()}}
+{const o=mark;mark=function(){o();kState();kBooks()}}
+{const o=toast;toast=function(m){o(m);K.toast(String(m))}}
+
+/* ---- tủ truyện theo mẫu của app ---- */
+const IC={back:'<path d="M15 5l-7 7 7 7"/>',plus:'<path d="M12 5v14M5 12h14"/>',cloud:'<path d="M7 18h10a4 4 0 0 0 .6-7.96A6 6 0 0 0 6.1 11.1 3.5 3.5 0 0 0 7 18z"/>',
+  set:'<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2.5"/><circle cx="10" cy="17" r="2.5"/>',
+  book:'<path d="M12 6.5C10 5 7 4.7 4 5v13c3-.3 6 0 8 1.5 2-1.5 5-1.8 8-1.5V5c-3-.3-6 0-8 1.5zM12 6.5v13"/>',
+  more:'<path d="M12 5.5h.01M12 12h.01M12 18.5h.01" stroke-width="3"/>',note:'<path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>'};
+const ic=n=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">'+IC[n]+'</svg>';
+const kCover=s=>KC[s.id]?`<div class="kc" style="background:url(bia/${s.id}.png) center/cover"></div>`:`<div class="kc" style="background:${esc(s.color)}"><i></i><span>${esc(s.title)}</span></div>`;
+$('#lib').insertAdjacentHTML('afterbegin',`<header class="ktop"><button class="ib" id="kHome" aria-label="Về Trang chủ">${ic('back')}</button><h1>Tủ truyện</h1>
+  <button class="ib" id="kSet" aria-label="Cài đặt truyện">${ic('set')}</button><button class="ib" id="kAdd" aria-label="Thêm truyện">${ic('plus')}</button></header><div class="khero" id="khero"></div>`);
+$('#books').insertAdjacentHTML('afterend',`<div class="kbtns"><button id="kAdd2">${ic('plus')}Thêm truyện</button><button id="kKho">${ic('cloud')}Kho trên Drive</button></div>`);
+$('#lib .lib h2').textContent='Truyện của bạn';
+$('#lib .lib .note').remove();
+$('#kHome').onclick=()=>K.home();
+$('#kSet').onclick=()=>$('#libSet').click();
+$('#kAdd').onclick=$('#kAdd2').onclick=()=>openSheet('#addSheet');
+$('#kKho').onclick=()=>$('#khoOpen').click();
+let kMenu=null;
+renderLib=function(){
+  const ls=last&&find(last);
+  $('#khero').innerHTML=ls?`${kCover(ls)}<div><b>${esc(ls.title)}</b><small>${esc(ls.chapters[pos[ls.id]?.c||0]?.t||'')}</small><button class="kgo">${ic('book')}Đọc tiếp</button></div>`:'';
+  $('#khero').hidden=!ls;
+  $('#books').innerHTML=all().map(s=>{const g=progress(s),p=pos[s.id];return `<div class="kb"><button class="kbm" data-open="${esc(s.id)}">${kCover(s)}<div><b>${esc(s.title)}</b><small>${s.loading||!p?esc(g.txt):'Chương '+(p.c+1).toLocaleString('vi-VN')+' / '+s.chapters.length.toLocaleString('vi-VN')}</small>
+    <div class="bar"><span style="width:${g.pct}%"></span></div></div></button><button class="ib" data-kmenu="${esc(s.id)}" aria-label="Tùy chọn ${esc(s.title)}">${ic('more')}</button>
+    ${kMenu===s.id?`<div class="kmenu">${p?`<button class="chip" data-restart="${esc(s.id)}">Đọc lại từ đầu</button>`:''}<button class="chip" data-del="${esc(s.id)}">Xoá truyện</button></div>`:''}</div>`}).join('');
+  /* truyện đang mở vừa bị xoá: dừng đọc */
+  if(cur&&!find(cur.id)){stop();cur=null;kState()}
+  kBooks();
+};
+$('#khero').addEventListener('click',()=>$('#resume').click());
+$('#books').addEventListener('click',e=>{const b=e.target.closest('[data-kmenu]');if(!b)return;kMenu=kMenu===b.dataset.kmenu?null:b.dataset.kmenu;delArm=null;renderLib()});
+
+/* ---- về tủ truyện mà vẫn nghe tiếp; mở lại đúng truyện đang nghe thì không đọc lại từ đầu câu ---- */
+{const o=openStory;openStory=function(id,c,s){
+  if(cur&&cur.id===id&&playing&&c===ch){$('#lib').hidden=true;$('#reader').hidden=false;requestAnimationFrame(()=>scrollToSent(false));kState();return}
+  if(playing)stop();
+  o(id,c,s);kState();
+}}
+{const o=scrollToSent;scrollToSent=function(x){if(readerOn())o(x)}}
+$('#back').addEventListener('click',()=>kState());
+
+/* ---- giọng Piper: bộ đọc của máy hỏng thì chép lại giọng rồi thử tiếp, vẫn hỏng thì tự sang bộ đọc dự phòng trong trang ---- */
+{const o=natOpen;natOpen=async function(v,blob){
+  try{return await o(v,blob)}catch(e){
+    K.log('mở giọng hỏng, chép lại: '+(e&&e.message||e));
+    /* chỉ chép lại khi file giọng gốc còn đọc được, kẻo xoá mất bản duy nhất */
+    try{await blob.slice(0,1024).arrayBuffer();await blob.slice(-1024).arrayBuffer()}catch(x){throw new Error('file giọng trên máy bị hỏng, hãy xoá giọng rồi tải lại')}
+    await NAT.piperDel({id:v.id});
+    try{return await o(v,blob)}catch(e2){K.log('bộ đọc của máy không chạy: '+(e2&&e2.message||e2));throw e2}
+  }
+}}
+{const o=pSynth1;pSynth1=async function(text){
+  const nat=P.nat;
+  try{return await o(text)}catch(e){
+    if(!nat||!P.noNat)throw e;                            /* không phải lỗi của bộ đọc của máy */
+    P.natErr=String(e&&e.message||e).replace(/\. Bấm Nghe lại.*$/,'');K.log('tạo tiếng hỏng, sang dự phòng: '+P.natErr);
+    await ensurePiper();renderPiper();return o(text);
+  }
+}}
+{const o=setPS;setPS=function(m){o(P.noNat&&/^Đang dùng giọng/.test(m)?m+' Đang chạy bằng bộ đọc dự phòng, tạo tiếng chậm hơn. Lý do: '+P.natErr:m)}}
+/* trang gốc nạp giọng hai lượt chồng nhau khi bấm Nghe lúc đang nạp ngầm: hai lượt chép xen vào một file nên hỏng cả hai.
+   Ở đây mỗi lúc chỉ một lượt nạp, ai gọi thêm thì chờ chung lượt đó */
+{const o=ensurePiper;let job=null;ensurePiper=function(){
+  const v=curVoice(),id=v&&v.id;
+  if(job&&job.id===id)return job.p;
+  const prev=job?job.p.catch(()=>{}):Promise.resolve(),me={id};job=me;
+  me.p=prev.then(async()=>{const n=P.noNat;await o();if(P.noNat&&!n)renderPiper()}).finally(()=>{if(job===me)job=null});
+  return me.p;
+}}
+
+/* ---- nút Nhạc nền trên thanh nghe ---- */
+$('.pinfo').insertAdjacentHTML('beforeend',`<button id="kBg">${ic('note')}<span>Nhạc nền</span></button>`);
+$('#kBg').onclick=()=>K.openBg();
+
+/* ---- hẹn giờ chung với nhạc: đặt ở đâu thì nơi kia cũng thấy ---- */
+const kTimer=setTimer;
+setTimer=function(m){kTimer(m);K.timer(m)};
+
+/* ---- app gọi vào trang ---- */
+/* chương của truyện dài mở chậm một nhịp: chờ có chữ rồi mới đọc */
+async function kPlay(){if(!cur)kOpen((last&&find(last)||all()[0]||{}).id);for(let i=0;i<60&&cur&&cur.lazy&&!cur.chapters[ch].p;i++)await new Promise(r=>setTimeout(r,50));if(cur&&!playing)$('#play').click()}
+function kOpen(id){if(!id||!find(id))return;if(cur&&cur.id===id){openStory(id,ch,si);return}const p=pos[id]||{c:0,s:0};openStory(id,p.c,p.s)}
+window.KY={
+  play:()=>{kPlay()},
+  pause(){if(playing)stop()},
+  open(id){closeSheet();kOpen(id||last)},
+  lib(){closeSheet();if(readerOn())goLib();kState()},
+  next(){if(cur)$('#nextS').click()},prev(){if(cur)$('#prevS').click()},
+  nextCh(){if(cur)$('#nextCh').click()},prevCh(){if(cur)$('#prevCh').click()},
+  seek(v){if(!cur)return;const sk=$('#seek');sk.value=String(Math.max(0,Math.min(Number(sk.max)||0,v)));sk.dispatchEvent(new Event('change'))},
+  /* nút Back của máy: đóng bảng, rồi về tủ truyện; không còn gì để lùi thì trả về false */
+  back(){const p=[...document.querySelectorAll('.pop')].find(x=>!x.hidden);if(p){p.hidden=true;return true}if(openId){closeSheet();return true}if(readerOn()){goLib();kState();return true}return false},
+  /* quay lại màn hình truyện: kéo tới câu đang đọc */
+  shown(){if(readerOn())requestAnimationFrame(()=>scrollToSent(false))},
+  look(v){let s=$('#kLook');if(!s){s=document.createElement('style');s.id='kLook';document.head.appendChild(s)}
+    s.textContent=`:root:not([data-theme]){color-scheme:${v.dark?'dark':'light'};--bg:${v.bg};--ink:${v.ink};--mut:${v.mut};--card:${v.card};--line:${v.line};${v.dark?"--deep:#0a2a32;--accd:#ffc76b;--hl:#4a3a1c":""}}`;kState()},
+  timer:kTimer,
+  bg(t){$('#kBg span').textContent=t},
+  settings(){$('#libSet').click()},
+  backup(){$('#bkSave').click()},
+};
+kTimer(0);renderLib();
+kCustom.then(()=>{kReady=true;renderLib();kState();K.ready()});
+}
+}
+</script>
+</body>
+</html>

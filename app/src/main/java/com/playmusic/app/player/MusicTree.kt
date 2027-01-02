@@ -89,7 +89,7 @@ class MusicTree(private val ctx: Context) : MediaLibraryService.MediaLibrarySess
 
     override fun onGetLibraryRoot(session: MediaLibraryService.MediaLibrarySession, browser: MediaSession.ControllerInfo,
                                   params: MediaLibraryService.LibraryParams?): ListenableFuture<LibraryResult<MediaItem>> =
-        Futures.immediateFuture(LibraryResult.ofItem(folder("root", "PlayMusic"), params))
+        Futures.immediateFuture(LibraryResult.ofItem(folder("root", "Kỳ Kỳ"), params))
 
     override fun onGetChildren(session: MediaLibraryService.MediaLibrarySession, browser: MediaSession.ControllerInfo, parentId: String,
                                page: Int, pageSize: Int, params: MediaLibraryService.LibraryParams?): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> =

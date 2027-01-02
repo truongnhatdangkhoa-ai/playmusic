@@ -51,7 +51,7 @@ fun KaraokeTab(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
     val beatKeys = remember(vm.beatList) { vm.beatList.map { it.file.nameWithoutExtension }.toSet() }
 
     LazyColumn(Modifier.fillMaxSize()) {
-        item { PmTopBar("Karaoke", "Hát cùng beat, lời chạy theo nhạc") }
+        item { PmTopBar("Karaoke", "Hát cùng beat, lời chạy theo nhạc", if (TvMode.on) null else ({ vm.goBack() })) }
         // ---- đang phát ----
         vm.current?.let { cur ->
             item {

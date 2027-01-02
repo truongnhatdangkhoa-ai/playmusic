@@ -28,6 +28,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
+import com.playmusic.app.truyen.Truyen
+import com.playmusic.app.ui.truyen.StoryMiniPlayer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -51,6 +53,7 @@ import kotlinx.coroutines.delay
 // ===================== Thanh phát nhỏ =====================
 @Composable
 fun MiniPlayer(vm: PlayerVM, onOpen: () -> Unit) {
+    if (Truyen.active && !TvMode.on) { StoryMiniPlayer(vm); return }
     val item = vm.current ?: return
     val md = item.mediaMetadata
     val cs = MaterialTheme.colorScheme
@@ -344,13 +347,21 @@ fun TimerSheet(vm: PlayerVM, onDismiss: () -> Unit) {
     val endOfTrack by SleepTimer.endOfTrack.collectAsState()
     val tracksLeft by SleepTimer.tracksLeft.collectAsState()
     var custom by remember { mutableStateOf("") }
-    val active = remaining != null || endOfTrack || tracksLeft != null
+    val endOfChapter by SleepTimer.endOfChapter.collectAsState()
+    val active = remaining != null || endOfTrack || tracksLeft != null || endOfChapter
     PmSheet(onDismiss) {
         Column(Modifier.padding(horizontal = 24.dp).verticalScroll(rememberScrollState())) {
-            Text("Hẹn giờ tắt nhạc", style = MaterialTheme.typography.titleLarge)
+            Text(if (TvMode.on) "Hẹn giờ tắt nhạc" else "Hẹn giờ tắt nhạc và truyện", style = MaterialTheme.typography.titleLarge)
             if (active) Text(
-                when { remaining != null -> "Còn ${formatTime(remaining!!)}"; tracksLeft != null -> "Dừng sau $tracksLeft bài nữa"; else -> "Dừng sau bài này" },
+                when { remaining != null -> "Còn ${formatTime(remaining!!)}"; tracksLeft != null -> "Dừng sau $tracksLeft bài nữa"; endOfChapter -> "Dừng khi hết chương"; else -> "Dừng sau bài này" },
                 color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp))
+            if (active) OutlinedButton(onClick = { SleepTimer.cancel(); onDismiss() }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) { Text("Tắt hẹn giờ") }
+            // đang nghe truyện thì lựa chọn của truyện nằm trên cùng
+            val chapter = @Composable {
+                Text("Theo truyện", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 16.dp, bottom = 6.dp))
+                FilterChip(selected = endOfChapter, onClick = { SleepTimer.startEndOfChapter(); onDismiss() }, label = { Text("Hết chương này") })
+            }
+            if (!TvMode.on && Truyen.active) chapter()
             Text("Theo thời gian", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 16.dp, bottom = 6.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(5, 15, 30, 45, 60, 90, 120).forEach { m ->
@@ -373,15 +384,13 @@ fun TimerSheet(vm: PlayerVM, onDismiss: () -> Unit) {
                     FilterChip(selected = false, onClick = { SleepTimer.startAfterTracks(n); onDismiss() }, label = { Text("Sau $n bài") })
                 }
             }
+            if (!TvMode.on && !Truyen.active) chapter()
             Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Giảm dần âm lượng", style = MaterialTheme.typography.bodyLarge)
                     Text("Nhỏ dần trong 30 giây cuối rồi mới dừng", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 }
                 Switch(checked = vm.sleepFade, onCheckedChange = { vm.updateSleepFade(it) })
-            }
-            if (active) OutlinedButton(onClick = { SleepTimer.cancel(); onDismiss() }, modifier = Modifier.fillMaxWidth().padding(top = 14.dp)) {
-                Text("Tắt hẹn giờ")
             }
             Spacer(Modifier.height(28.dp))
         }

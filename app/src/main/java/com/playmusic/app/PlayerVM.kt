@@ -48,6 +48,9 @@ const val TAB_LIBRARY = 1
 const val TAB_KARAOKE = 2
 const val TAB_YOUTUBE = 3
 const val TAB_SETTINGS = 4
+/** chỉ có trên điện thoại: phần Nghe nhạc và phần Truyện */
+const val TAB_MUSIC = 5
+const val TAB_STORY = 6
 
 class PlayerVM(app: Application) : AndroidViewModel(app) {
     private val ctx: Context get() = getApplication()
@@ -1124,6 +1127,11 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     var libTab by mutableIntStateOf(0)
     var libSub by mutableStateOf<String?>(null)
     var showSearch by mutableStateOf(false)
+    /** bảng chọn nhạc nền khi nghe truyện */
+    var showAmbient by mutableStateOf(false)
+    /** lùi một màn hình: Thư viện về Nghe nhạc, còn lại về Trang chủ (TV có cột chọn mục nên luôn về Trang chủ) */
+    fun goBack() { mainTab = if (mainTab == TAB_LIBRARY && !TvMode.on) TAB_MUSIC else TAB_HOME }
+    fun openStory(id: String? = null) { mainTab = TAB_STORY; if (id == null) com.playmusic.app.truyen.Truyen.library() else com.playmusic.app.truyen.Truyen.open(id) }
     fun openLibrary(tab: Int, sub: String? = null) { libTab = tab; libSub = sub; mainTab = TAB_LIBRARY }
 
     // ---- Karaoke ----

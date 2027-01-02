@@ -46,7 +46,7 @@ object CrashGuard {
             try {
                 val time = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.US).format(Date())
                 file(ctx).writeText(
-                    "PlayMusic ${BuildConfig.VERSION_NAME} • $time\n${Build.MANUFACTURER} ${Build.MODEL} • Android ${Build.VERSION.RELEASE}\n" +
+                    "Kỳ Kỳ ${BuildConfig.VERSION_NAME} • $time\n${Build.MANUFACTURER} ${Build.MODEL} • Android ${Build.VERSION.RELEASE}\n" +
                         "Luồng: ${t.name}\n\n" + e.stackTraceToString().take(12_000)
                 )
                 val ed = p.edit().putBoolean("unseen", true)
@@ -81,6 +81,6 @@ object CrashGuard {
     fun copy(ctx: Context) {
         val text = lastCrash(ctx) ?: return
         ctx.getSystemService(android.content.ClipboardManager::class.java)
-            .setPrimaryClip(android.content.ClipData.newPlainText("Lỗi PlayMusic", text))
+            .setPrimaryClip(android.content.ClipData.newPlainText("Lỗi Kỳ Kỳ", text))
     }
 }

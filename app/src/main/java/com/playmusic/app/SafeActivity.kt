@@ -54,7 +54,7 @@ class SafeActivity : Activity() {
             setOnClickListener { onClick() }
             box.addView(this, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(56)).apply { bottomMargin = dp(8) })
         }
-        text("PlayMusic đang ở chế độ an toàn", 22f)
+        text("Kỳ Kỳ đang ở chế độ an toàn", 22f)
         text("App bị lỗi liên tiếp khi mở. Nhạc, playlist và beat của bạn vẫn còn nguyên. Hãy tải bản cập nhật, hoặc sao chép lỗi để gửi đi.",
             15f, Color.LTGRAY)
         info = text("", 15f, Color.LTGRAY)

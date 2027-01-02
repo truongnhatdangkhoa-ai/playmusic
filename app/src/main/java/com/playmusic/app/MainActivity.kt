@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Search
@@ -42,9 +43,6 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -58,6 +56,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import com.playmusic.app.truyen.AmbientMusic
+import com.playmusic.app.truyen.Truyen
+import com.playmusic.app.ui.truyen.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
@@ -229,6 +230,8 @@ fun AppRoot(vm: PlayerVM) {
         if (granted) vm.refreshLibrary() else launcher.launch(perms)
         vm.checkUpdate(silent = true)
     }
+    // trang đọc có nút Nghe, Trang chủ có dải cuối nằm sát đáy: thông báo hiện ở trên để không che mất chỗ bấm
+    val noticeTop = vm.mainTab == TAB_HOME || vm.mainTab == TAB_STORY
     LaunchedEffect(vm.status) {
         vm.status?.let {
             snack.showSnackbar(it)
@@ -255,7 +258,9 @@ fun AppRoot(vm: PlayerVM) {
         }
     }
     // nút Back ở tab khác Trang chủ: quay về Trang chủ
-    BackHandler(enabled = vm.mainTab != TAB_HOME && !(vm.mainTab == TAB_LIBRARY && vm.libSub != null)) { vm.mainTab = TAB_HOME }
+    BackHandler(enabled = vm.mainTab != TAB_HOME && !(vm.mainTab == TAB_LIBRARY && vm.libSub != null)) { vm.goBack() }
+    // nhạc nền theo danh sách nhạc mới nhất (vừa thêm bài vào playlist, vừa tải bài)
+    LaunchedEffect(vm.library, vm.playlists, vm.favorites) { if (AmbientMusic.on && vm.library.isNotEmpty()) AmbientMusic.refresh(ambientSongs(vm, AmbientMusic.source)) }
 
     val cs = androidx.compose.material3.MaterialTheme.colorScheme
     // có màn hình phủ kín bên trên: dòng nhắn phải hiện trên màn hình đó, không nằm khuất phía dưới
@@ -273,7 +278,9 @@ fun AppRoot(vm: PlayerVM) {
         fun openTab(idx: Int) { if (vm.mainTab == idx && idx == TAB_LIBRARY) vm.libSub = null; vm.mainTab = idx }
         val screen: @Composable () -> Unit = {
             when (vm.mainTab) {
-                TAB_HOME -> HomeScreen(vm, granted) { launcher.launch(perms) }
+                TAB_HOME -> if (tv) HomeScreen(vm, granted) { launcher.launch(perms) } else HubScreen(vm) { showNow = true }
+                TAB_MUSIC -> HomeScreen(vm, granted) { launcher.launch(perms) }
+                TAB_STORY -> TruyenScreen(vm)
                 TAB_LIBRARY -> LibraryScreen(vm, granted) { launcher.launch(perms) }
                 TAB_KARAOKE -> KaraokeTab(vm, granted) { launcher.launch(perms) }
                 TAB_YOUTUBE -> YouTubeScreen(vm)
@@ -284,40 +291,28 @@ fun AppRoot(vm: PlayerVM) {
             Row(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 14.dp)) {
                 TvRail(items, vm.mainTab) { openTab(it) }
                 Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                    Box(Modifier.weight(1f)) { screen() }
+                    // đang ở phần chỉ có trên điện thoại mà bật giao diện TV: về Trang chủ
+                    if (vm.mainTab == TAB_MUSIC || vm.mainTab == TAB_STORY) androidx.compose.runtime.SideEffect { vm.mainTab = TAB_HOME }
+                    else Box(Modifier.weight(1f)) { screen() }
                     MiniPlayer(vm) { showNow = true }
                 }
             }
         } else Scaffold(
             containerColor = Color.Transparent,
             contentColor = cs.onBackground,
-            snackbarHost = { if (!covered) SnackbarHost(snack) },
+            snackbarHost = { if (!covered && !noticeTop) SnackbarHost(snack) },
             bottomBar = {
-                Column(Modifier.background(Brush.verticalGradient(listOf(Color.Transparent, cs.background)))) {
-                    MiniPlayer(vm) { showNow = true }
-                    NavigationBar(containerColor = cs.surface, tonalElevation = 0.dp) {
-                        items.forEach { (label, icon, idx) ->
-                            NavigationBarItem(
-                                selected = vm.mainTab == idx,
-                                onClick = { openTab(idx) },
-                                icon = { Icon(icon, label) },
-                                label = { Text(label, maxLines = 1, style = androidx.compose.material3.MaterialTheme.typography.labelSmall) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = cs.primary,
-                                    selectedTextColor = cs.primary,
-                                    indicatorColor = cs.primary.copy(alpha = 0.16f),
-                                    unselectedIconColor = cs.onSurfaceVariant,
-                                    unselectedTextColor = cs.onSurfaceVariant,
-                                )
-                            )
-                        }
-                    }
-                }
+                // Trang chủ đã có khu đang phát, trang đọc có thanh nghe riêng
+                if (vm.mainTab != TAB_HOME && !(vm.mainTab == TAB_STORY && Truyen.readerOpen))
+                    Box(Modifier.background(Brush.verticalGradient(listOf(Color.Transparent, cs.background))).navigationBarsPadding()) { MiniPlayer(vm) { showNow = true } }
             }
         ) { pad ->
-            Box(Modifier.padding(pad).statusBarsPadding()) {
-                screen()
-            }
+            // Trang chủ và trang đọc tự tô nền tới sát mép màn hình
+            val bottom = if (vm.mainTab == TAB_STORY && Truyen.readerOpen) 0.dp else pad.calculateBottomPadding()
+            Box(
+                Modifier.padding(bottom = bottom).consumeWindowInsets(androidx.compose.foundation.layout.PaddingValues(bottom = bottom))
+                    .then(if (vm.mainTab == TAB_HOME || vm.mainTab == TAB_STORY) Modifier else Modifier.statusBarsPadding())
+            ) { screen() }
         }
         if (vm.showSearch) Cover(!showNow && !video && !vm.carMode && !vm.showKaraoke) { GlobalSearchScreen(vm) { vm.showSearch = false } }
         if (showNow) {
@@ -330,15 +325,16 @@ fun AppRoot(vm: PlayerVM) {
                     vm, v,
                     Modifier.align(androidx.compose.ui.Alignment.BottomEnd)
                         .navigationBarsPadding()
-                        .padding(end = 12.dp, bottom = if (vm.current != null) 190.dp else 96.dp)
+                        .padding(end = 12.dp, bottom = if (tv) (if (vm.current != null) 190.dp else 96.dp) else if (vm.current != null || Truyen.active) 96.dp else 16.dp)
                 )
             } else {
                 Cover(!vm.carMode && !vm.showKaraoke) { VideoScreen(vm, v) }
             }
         }
+        if (vm.showAmbient) AmbientSheet(vm) { vm.showAmbient = false }
         if (vm.carMode) Cover(!vm.showKaraoke) { CarModeScreen(vm) { vm.carMode = false } }
         if (vm.showKaraoke) Cover(true) { KaraokeScreen(vm) { vm.exitKaraoke() } }
-        if (covered || tv) SnackbarHost(snack, Modifier.align(androidx.compose.ui.Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp))
+        if (covered || tv || noticeTop) SnackbarHost(snack, Modifier.align(androidx.compose.ui.Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp))
     }
 
     vm.update?.let { info ->

@@ -11,7 +11,7 @@
     <ImageView
         android:layout_width="48dp"
         android:layout_height="48dp"
-        android:contentDescription="PlayMusic"
+        android:contentDescription="Kỳ Kỳ"
         android:src="@drawable/logo" />
 
     <LinearLayout
@@ -27,7 +27,7 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="PlayMusic"
+            android:text="Kỳ Kỳ"
             android:textColor="#FFFFFF"
             android:textSize="15sp"
             android:textStyle="bold" />

@@ -143,7 +143,7 @@ fun LibraryScreen(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var sortMenu by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-        PmTopBar("Thư viện") {
+        PmTopBar("Thư viện", onBack = if (TvMode.on) null else ({ vm.goBack() })) {
             Box {
                 IconButton(onClick = { sortMenu = true }) { Icon(Icons.Rounded.Sort, "Sắp xếp") }
                 DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
@@ -174,7 +174,7 @@ fun LibraryScreen(vm: PlayerVM, granted: Boolean, onGrant: () -> Unit) {
             }
         }
         if (!granted) {
-            EmptyState(Icons.Rounded.LibraryMusic, "Cần quyền đọc nhạc", "Cho phép PlayMusic đọc nhạc trên máy để hiện thư viện.") {
+            EmptyState(Icons.Rounded.LibraryMusic, "Cần quyền đọc nhạc", "Cho phép Kỳ Kỳ đọc nhạc trên máy để hiện thư viện.") {
                 Button(onClick = onGrant) { Text("Cấp quyền") }
             }
             return@Column

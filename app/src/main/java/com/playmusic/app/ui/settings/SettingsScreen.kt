@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
+import com.playmusic.app.truyen.Truyen
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -99,7 +100,7 @@ fun SettingsScreen(vm: PlayerVM) {
     var ask by remember { mutableStateOf<String?>(null) }    // beat | history | taste
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        PmTopBar("Cài đặt")
+        PmTopBar("Cài đặt", onBack = if (TvMode.on) null else ({ vm.goBack() }))
         // 1. Giao diện
         Group(Icons.Rounded.Palette, "Giao diện") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -226,7 +227,16 @@ fun SettingsScreen(vm: PlayerVM) {
         // 6. Hẹn giờ
         Group(Icons.Rounded.Timer, "Hẹn giờ") {
             SwitchRow("Giảm dần âm lượng", "Khi hẹn giờ theo phút, nhạc nhỏ dần trong 30 giây cuối", vm.sleepFade) { vm.updateSleepFade(it) }
-            OutlinedButton(onClick = { sheet = "timer" }, modifier = Modifier.padding(top = 4.dp)) { Text("Đặt hẹn giờ tắt nhạc") }
+            OutlinedButton(onClick = { sheet = "timer" }, modifier = Modifier.padding(top = 4.dp)) { Text(if (TvMode.on) "Đặt hẹn giờ tắt nhạc" else "Đặt hẹn giờ") }
+        }
+        // Truyện
+        if (!TvMode.on) Group(Icons.Rounded.MenuBook, "Truyện") {
+            Text("Giọng đọc, cỡ chữ, lọc quảng cáo và khôi phục tủ truyện nằm trong Cài đặt truyện.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                OutlinedButton(onClick = { vm.mainTab = TAB_STORY; Truyen.settings() }) { Text("Cài đặt truyện") }
+                OutlinedButton(onClick = { vm.showAmbient = true }) { Text("Nhạc nền") }
+            }
         }
         // 7. Sao lưu & phục hồi
         Group(Icons.Rounded.CloudSync, "Sao lưu và phục hồi") {
@@ -234,9 +244,17 @@ fun SettingsScreen(vm: PlayerVM) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
                 Button(onClick = {
-                    openPicker { exportLauncher.launch("PlayMusic-saoluu-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date()) + ".json") }
+                    openPicker { exportLauncher.launch("KyKy-saoluu-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date()) + ".json") }
                 }) { Icon(Icons.Rounded.Upload, null); Spacer(Modifier.width(6.dp)); Text("Sao lưu") }
                 OutlinedButton(onClick = { confirmImport = true }) { Icon(Icons.Rounded.Restore, null); Spacer(Modifier.width(6.dp)); Text("Phục hồi") }
+            }
+            if (!TvMode.on) {
+                Text("Tủ truyện nặng hơn nhiều nên lưu thành một file riêng (.dtbak) trong thư mục Tải xuống. Khôi phục được cả file sao lưu của app Đọc truyện cũ.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                    OutlinedButton(onClick = { vm.status = "Đang sao lưu tủ truyện…"; Truyen.backup() }) { Text("Sao lưu truyện") }
+                    OutlinedButton(onClick = { vm.mainTab = TAB_STORY; Truyen.settings() }) { Text("Khôi phục truyện") }
+                }
             }
         }
         // 8. Cập nhật ứng dụng
@@ -275,11 +293,11 @@ fun SettingsScreen(vm: PlayerVM) {
                 Image(painterResource(com.playmusic.app.R.drawable.logo), null, Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)))
                 Spacer(Modifier.width(12.dp))
                 Column {
-                    Text("PlayMusic", style = MaterialTheme.typography.titleMedium)
+                    Text("Kỳ Kỳ", style = MaterialTheme.typography.titleMedium)
                     Text("Phiên bản ${BuildConfig.VERSION_NAME}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Text("Trình phát nhạc cá nhân: nhạc offline và YouTube. Không quảng cáo, không tài khoản, dữ liệu lưu trên máy. Lời bài hát từ LRCLIB.",
+            Text("Nghe nhạc trên máy và YouTube, hát karaoke, đọc và nghe truyện. Không quảng cáo, không tài khoản, dữ liệu lưu trên máy. Lời bài hát từ LRCLIB.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
             TextButton(onClick = {
                 openPicker { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/truongnhatdangkhoa-ai/playmusic"))) }
