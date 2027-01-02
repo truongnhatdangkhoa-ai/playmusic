@@ -34,3 +34,20 @@
 #kBg svg{width:16px;height:16px;flex:none}#kBg span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* app tự báo bằng dòng nhắn chung */
 #toast{display:none!important}
+
+/* phong cách có hình nền của app (KY.look đặt màu và font) */
+.kscene .text,.kscene .khero b,.kscene .kbm b{font-family:kBody,Literata,Georgia,serif}
+.kscene body{font-family:kBody,"Be Vietnam Pro",system-ui,sans-serif}
+.kscene .ktop h1,.kscene #lib .lib h2,.kscene .text h2{font-family:kHead,"Be Vietnam Pro",system-ui,sans-serif;font-variant-numeric:lining-nums}
+.kscene .text h2{color:var(--accd);line-height:1.3}
+.kscene .khero,.kscene .player{background:var(--deep);color:var(--ondeep)}
+.kscene .khero small,.kscene .pinfo{color:inherit;opacity:.85}
+.kscene .pinfo{opacity:1}
+.kscene .kgo,.kscene .play,.kscene .cta{background:var(--acc);color:var(--onacc)}
+.kscene .ctl .ib,.kscene .rate{color:inherit}
+.kscene .rate{border-color:color-mix(in srgb,var(--ondeep) 40%,transparent)}
+.kscene #kBg{background:color-mix(in srgb,var(--ondeep) 15%,transparent);color:inherit}
+.kband .reader .top{border:0}
+.kband .reader .top .wrap{height:68px;gap:8px}
+.kband .reader .top .ib{background:var(--pill);border-radius:22px}
+.kband .reader .top h1{background:var(--pill);border-radius:14px;padding:8px 12px;text-align:center}

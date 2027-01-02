@@ -103,7 +103,8 @@ class MainActivity : ComponentActivity() {
         ContextCompat.registerReceiver(this, pipReceiver, android.content.IntentFilter(PIP_TOGGLE), ContextCompat.RECEIVER_NOT_EXPORTED)
         handleIntent(intent)
         setContent {
-            val dark = when (vm.themeMode) {
+            val scene = AppTheme.style.scene
+            val dark = if (scene != null) !scene.light else when (vm.themeMode) {
                 1 -> true
                 2 -> false
                 else -> androidx.compose.foundation.isSystemInDarkTheme()
@@ -268,6 +269,11 @@ fun AppRoot(vm: PlayerVM) {
     val covered = vm.showSearch || showNow || vm.carMode || vm.showKaraoke || video
     val tv = TvMode.on
     Box(Modifier.fillMaxSize().background(cs.background)) {
+        // hình nền vẽ cho màn hình dọc: màn hình ngang và TV chỉ dùng màu và font
+        val scene = AppTheme.style.scene
+        val conf = androidx.compose.ui.platform.LocalConfiguration.current
+        if (scene != null && !tv && conf.screenHeightDp > conf.screenWidthDp)
+            SceneBackdrop(scene, if (vm.mainTab == TAB_HOME) Color.Transparent else cs.background.copy(alpha = 0.88f))
         val items = listOf(
             Triple("Trang chủ", Icons.Rounded.Home, TAB_HOME),
             Triple("Thư viện", Icons.Rounded.LibraryMusic, TAB_LIBRARY),

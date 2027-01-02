@@ -271,6 +271,26 @@ if FULL: step("Giọng Piper sau khi mở lại app", t_piper_again, phan="truye
 def t_find():
     home(); tap("Tìm kiếm", exact=True); d.send_keys("meo giu"); time.sleep(1.5); assert has("Con mèo giữ thư viện"), "tìm không ra truyện"; shot("tim"); home()
 step("Tìm kiếm ra truyện", t_find, phan="truyen")
+STYLES = re.findall(r'AppStyle\("(\w+)", "([^"]+)"', open("app/src/main/java/com/playmusic/app/ui/theme/Scenes.kt", encoding="utf8").read())
+def set_style(k):
+    """ghi thẳng phong cách vào cài đặt của app rồi mở lại"""
+    f = f"/data/data/{PKG}/shared_prefs/playmusic.xml"; shell(f"am force-stop {PKG}"); x = shell(f"cat {f}"); assert "</map>" in x, x[:200]
+    x = re.sub(r'\s*<string name="style">[^<]*</string>', "", x).replace("</map>", f'<string name="style">{k}</string></map>')
+    open("prefs.xml", "w", encoding="utf8").write(x); own = shell(f"stat -c %u:%g /data/data/{PKG}/files").strip()
+    sh("push", "prefs.xml", f); shell(f"chown {own} {f}; chmod 660 {f}; restorecon {f}"); start()
+def t_style_pick():
+    """chọn phong cách trong Cài đặt: đổi ngay, mở lại app vẫn giữ"""
+    assert len(STYLES) == 10, STYLES; tab("Cài đặt"); find("Mây hồng dễ thương"); shot("chon_phong_cach"); tap("Mây hồng dễ thương", exact=True); time.sleep(1.5); shot("chon_may")
+    f = f"/data/data/{PKG}/shared_prefs/playmusic.xml"; assert '"style">may<' in shell(f"cat {f}"), "chưa lưu"; home()
+step("Chọn phong cách trong Cài đặt", t_style_pick, phan="truyen")
+def t_styles():
+    for i, (k, name) in enumerate(STYLES):
+        set_style(k); home(); time.sleep(1); shot("pc_" + k + "_nha"); tab("Truyện"); assert has("Con mèo giữ thư viện", 25), k
+        if i < 2: shot("pc_" + k + "_tu")
+        d(textStartsWith="Con mèo giữ thư viện")[-1].click(); assert has("Nhạc nền", 10), k; time.sleep(1.5); shot("pc_" + k + "_doc"); assert pid(), k
+        if i < 3: tab("YouTube"); time.sleep(1); shot("pc_" + k + "_yt")
+    set_style("tim"); home(); return f"{len(STYLES)} phong cách"
+if FULL: step("Mười phong cách có hình nền", t_styles, phan="truyen")
 def t_safe():
     shell(f"am force-stop {PKG}"); f = f"/data/data/{PKG}/shared_prefs/crashguard.xml"
     ver = re.search(r"versionCode=(\d+)", shell("dumpsys package " + PKG)).group(1); own = shell(f"stat -c %u:%g /data/data/{PKG}/files").strip()

@@ -6,11 +6,24 @@ const KC={den:1,meo:1};                                  /* truyện mẫu có �
 const readerOn=()=>!$('#reader').hidden;
 const bookOf=s=>{const g=progress(s);return {id:s.id,title:s.title,by:s.by||'',color:s.color||'#0f3b46',pct:g.pct,note:g.txt,ch:(pos[s.id]?.c||0)+1,chs:s.chapters.length,ct:s.chapters[pos[s.id]?.c||0]?.t||''}};
 
+/* ---- phong cách có hình nền của app: màu, font, dải hình ở đầu trang đọc. Người đọc chọn nền Sáng, Giấy, Tối thì thôi theo app ---- */
+let kSc=null;
+const kSceneOn=()=>!!kSc&&prefs.theme==='auto';
+function kSceneMark(){const c=document.documentElement.classList;c.toggle('kscene',kSceneOn());c.toggle('kband',kSceneOn()&&!!kSc.img)}
+function kScene(v){
+  kSc=v||null;let s=$('#kScene');if(!s){s=document.createElement('style');s.id='kScene';document.head.appendChild(s)}
+  s.textContent=v?`@font-face{font-family:kHead;src:url(phong/${v.head}.ttf);font-weight:100 900}@font-face{font-family:kBody;src:url(phong/${v.body}.ttf)}
+:root.kscene{--deep:${v.deep};--ondeep:${v.ondeep};--acc:${v.acc};--onacc:${v.onacc};--accd:${v.accd};--hl:${v.hl};--pill:${v.pill}}
+:root.kband .reader .top{background:url(nen/${v.img}.webp) 0 -${v.top}px/100vw auto}`:'';
+  kSceneMark();
+}
+{const o=applyLook;applyLook=function(){o();kSceneMark();kState()}}
+
 /* ---- báo trạng thái về app: đang đọc câu nào, tủ truyện có gì ---- */
 let kLast='',kLib='',kT=null,kReady=false;
 function kState(){
   const s=cur?Object.assign(bookOf(cur),{ch:ch+1,ct:cur.chapters[ch]?.t||'',si,n:sents.length}):null;
-  const j=JSON.stringify({playing,reader:readerOn(),bg:getComputedStyle(readerOn()?$('#reader'):document.body).backgroundColor,cur:s});
+  const j=JSON.stringify({playing,reader:readerOn(),bg:getComputedStyle(readerOn()?$('#reader'):document.body).backgroundColor,scene:kSceneOn(),cur:s});
   if(j!==kLast){kLast=j;K.state(j)}
 }
 function kBooks(){clearTimeout(kT);kT=setTimeout(()=>{if(!kReady)return;const j=JSON.stringify(all().map(bookOf));if(j!==kLib){kLib=j;K.books(j,last&&find(last)?last:'')}},150)}
@@ -112,7 +125,7 @@ window.KY={
   /* quay lại màn hình truyện: kéo tới câu đang đọc */
   shown(){if(readerOn())requestAnimationFrame(()=>scrollToSent(false))},
   look(v){let s=$('#kLook');if(!s){s=document.createElement('style');s.id='kLook';document.head.appendChild(s)}
-    s.textContent=`:root:not([data-theme]){color-scheme:${v.dark?'dark':'light'};--bg:${v.bg};--ink:${v.ink};--mut:${v.mut};--card:${v.card};--line:${v.line};${v.dark?"--deep:#0a2a32;--accd:#ffc76b;--hl:#4a3a1c":""}}`;kState()},
+    s.textContent=`:root:not([data-theme]){color-scheme:${v.dark?'dark':'light'};--bg:${v.bg};--ink:${v.ink};--mut:${v.mut};--card:${v.card};--line:${v.line};${v.dark?"--deep:#0a2a32;--accd:#ffc76b;--hl:#4a3a1c":""}}`;kScene(v.scene);kState()},
   timer:kTimer,
   bg(t){$('#kBg span').textContent=t},
   settings(){$('#libSet').click()},

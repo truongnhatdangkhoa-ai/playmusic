@@ -30,6 +30,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.Image
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,6 +48,8 @@ val StoryGold = Color(0xFFFFC76B)
 val StoryInk = Color(0xFF2A1A00)
 
 private fun hex(c: Color) = "#%06x".format(c.toArgb() and 0xFFFFFF)
+/** màu có độ trong, kiểu CSS #rrggbbaa */
+private fun hexA(c: Color) = "#%06x%02x".format(c.toArgb() and 0xFFFFFF, c.toArgb() ushr 24)
 
 /** Tủ truyện và trang đọc: gắn trang web đang chạy sẵn vào màn hình. */
 @Composable
@@ -53,8 +59,16 @@ fun TruyenScreen(vm: PlayerVM) {
     val dark = LocalIsDark.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { Truyen.onPicked(it.data) }
     BackHandler { Truyen.back { vm.goBack() } }
-    LaunchedEffect(cs, dark) {
-        Truyen.setLook("""{"dark":$dark,"bg":"${hex(cs.background)}","ink":"${hex(cs.onBackground)}","mut":"${hex(cs.onSurfaceVariant)}","card":"${hex(cs.surfaceVariant)}","line":"${hex(cs.outline)}"}""")
+    val scene = AppTheme.style.scene
+    val conf = LocalConfiguration.current
+    val band = scene != null && conf.screenHeightDp > conf.screenWidthDp   // dải hình ở đầu trang đọc, vẽ cho màn hình dọc
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding().value
+    LaunchedEffect(cs, dark, scene, band, top) {
+        val more = scene?.let { s ->
+            ""","scene":{"img":"${if (band) s.key else ""}","top":$top,"deep":"${hex(s.bar)}","ondeep":"${hex(s.onBar)}","acc":"${hex(s.accent)}","onacc":"${hex(s.onAccent)}","accd":"${hex(cs.primary)}","hl":"${hex(s.mark)}",""" +
+                """"pill":"${hexA(s.pill ?: cs.background.copy(alpha = 0.75f))}","head":"${s.headFile}","body":"${s.bodyFile}"}"""
+        } ?: ""
+        Truyen.setLook("""{"dark":$dark,"bg":"${hex(cs.background)}","ink":"${hex(cs.onBackground)}","mut":"${hex(cs.onSurfaceVariant)}","card":"${hex(cs.surfaceVariant)}","line":"${hex(cs.outline)}"$more}""")
     }
     DisposableEffect(Unit) {
         Truyen.openPicker = { picker.launch(it) }
@@ -62,7 +76,9 @@ fun TruyenScreen(vm: PlayerVM) {
     }
     val page = Truyen.pageColor?.let { Color(it) } ?: cs.background
     Column(Modifier.fillMaxSize().background(page)) {
-        Spacer(Modifier.statusBarsPadding())
+        if (scene != null && band && Truyen.readerOpen && Truyen.pageScene)
+            Image(painterResource(scene.bg), null, Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).clipToBounds(), alignment = Alignment.TopCenter, contentScale = ContentScale.FillWidth)
+        else Spacer(Modifier.statusBarsPadding())
         key(Truyen.generation) {
             AndroidView(
                 factory = { c ->
@@ -75,7 +91,7 @@ fun TruyenScreen(vm: PlayerVM) {
             )
         }
         // trang đọc không có thanh phát chung: tô nốt phần sau thanh điều hướng của máy theo màu thanh nghe
-        if (Truyen.readerOpen) Box(Modifier.fillMaxWidth().background(if (dark) Color(0xFF0A2A32) else StoryDeep).navigationBarsPadding())
+        if (Truyen.readerOpen) Box(Modifier.fillMaxWidth().background(scene?.bar?.takeIf { Truyen.pageScene } ?: if (dark) Color(0xFF0A2A32) else StoryDeep).navigationBarsPadding())
     }
 }
 
@@ -120,7 +136,7 @@ fun StoryMiniPlayer(vm: PlayerVM) {
         LinearProgressIndicator(
             progress = { if (b.n > 1) (b.si.toFloat() / (b.n - 1)).coerceIn(0f, 1f) else 0f },
             modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 16.dp).height(2.dp).clip(RoundedCornerShape(1.dp)),
-            color = StoryGold, trackColor = cs.outline.copy(alpha = 0.35f), drawStopIndicator = {}
+            color = AppTheme.style.scene?.let { cs.primary } ?: StoryGold, trackColor = cs.outline.copy(alpha = 0.35f), drawStopIndicator = {}
         )
     }
 }
@@ -128,10 +144,12 @@ fun StoryMiniPlayer(vm: PlayerVM) {
 /** Nút đọc / tạm dừng màu vàng của phần truyện */
 @Composable
 fun StoryPlayButton(size: Int) {
-    Box(Modifier.size(size.dp).clip(CircleShape).background(StoryGold).clickable { Truyen.toggle() }, contentAlignment = Alignment.Center) {
-        if (Truyen.starting) CircularProgressIndicator(Modifier.size((size * 0.5f).dp), color = StoryInk, strokeWidth = 2.5.dp)
+    val scene = AppTheme.style.scene
+    val ink = scene?.onAccent ?: StoryInk
+    Box(Modifier.size(size.dp).clip(if (scene?.square == true) RoundedCornerShape(4.dp) else CircleShape).background(scene?.accent ?: StoryGold).clickable { Truyen.toggle() }, contentAlignment = Alignment.Center) {
+        if (Truyen.starting) CircularProgressIndicator(Modifier.size((size * 0.5f).dp), color = ink, strokeWidth = 2.5.dp)
         else Icon(if (Truyen.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (Truyen.playing) "Tạm dừng truyện" else "Nghe truyện",
-            Modifier.size((size * 0.62f).dp), tint = StoryInk)
+            Modifier.size((size * 0.62f).dp), tint = ink)
     }
 }
 

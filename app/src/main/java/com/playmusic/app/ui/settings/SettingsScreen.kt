@@ -105,7 +105,7 @@ fun SettingsScreen(vm: PlayerVM) {
         Group(Icons.Rounded.Palette, "Giao diện") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("Tối" to 1, "Sáng" to 2, "Theo máy" to 0).forEach { (label, mode) ->
-                    FilterChip(selected = vm.themeMode == mode, onClick = { vm.updateTheme(mode) }, label = { Text(label) })
+                    FilterChip(selected = vm.themeMode == mode, enabled = AppTheme.style.scene == null, onClick = { vm.updateTheme(mode) }, label = { Text(label) })
                 }
             }
             Text("Giao diện cho TV", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 14.dp))
@@ -117,7 +117,15 @@ fun SettingsScreen(vm: PlayerVM) {
                 }
             }
             Text("Phong cách", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
-            AppStyles.chunked(2).forEach { row ->
+            Text("Có hình nền, font và màu riêng. Nền sáng hay tối đi theo hình.", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 8.dp))
+            SceneStyles.chunked(2).forEach { row ->
+                Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { st -> SceneCard(st, vm.styleId == st.id, Modifier.weight(1f)) { vm.updateStyle(st.id) } }
+                }
+            }
+            Text("Chỉ đổi màu", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 10.dp, bottom = 8.dp))
+            (AppStyles - SceneStyles.toSet()).chunked(2).forEach { row ->
                 Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { st -> StyleCard(st, vm.styleId == st.id, Modifier.weight(1f)) { vm.updateStyle(st.id) } }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
@@ -328,6 +336,25 @@ fun SettingsScreen(vm: PlayerVM) {
     )
 }
 
+
+/** Thẻ xem trước phong cách có hình nền: hình, vật ở giữa, tên viết bằng font của phong cách */
+@Composable
+private fun SceneCard(st: AppStyle, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val sc = st.scene ?: return
+    val shape = RoundedCornerShape(14.dp)
+    Column(modifier.clip(shape).background(st.surface)
+        .border(if (selected) 3.dp else 1.dp, if (selected) st.primary else MaterialTheme.colorScheme.outline, shape).clickable(onClick = onClick)) {
+        Box(Modifier.fillMaxWidth().height(112.dp), contentAlignment = Alignment.Center) {
+            Image(painterResource(sc.bg), null, Modifier.fillMaxSize(), alignment = androidx.compose.ui.BiasAlignment(0f, -0.75f), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+            Image(painterResource(sc.hero), null, Modifier.size(92.dp))
+            if (selected) Icon(Icons.Rounded.CheckCircle, "Đang dùng", tint = sc.onAccent, modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).clip(CircleShape).background(sc.accent).size(24.dp))
+        }
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+            Text(st.name, color = sc.ink, fontFamily = st.head, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(st.desc, color = st.textSub, fontFamily = st.font, style = MaterialTheme.typography.labelSmall, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
 
 /** Thẻ xem trước một phong cách: nền, thanh phát nhỏ, hai màu nhấn */
 @Composable

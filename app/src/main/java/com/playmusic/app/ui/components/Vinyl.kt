@@ -42,6 +42,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
+/** Góc xoay của đĩa: quay khi đang phát, dừng đúng góc khi tạm dừng */
+@Composable
+fun rememberSpin(playing: Boolean, secondsPerTurn: Int = 10): Animatable<Float, androidx.compose.animation.core.AnimationVector1D> {
+    val angle = remember { Animatable(0f) }
+    LaunchedEffect(playing) {
+        if (playing) {
+            while (true) {
+                val start = angle.value % 360f
+                angle.snapTo(start)
+                angle.animateTo(start + 360f, tween(secondsPerTurn * 1000, easing = LinearEasing))
+            }
+        }
+    }
+    return angle
+}
+
 /**
  * Đĩa than: ảnh bìa ở giữa, rãnh đĩa và ánh sáng phản chiếu. Xoay khi đang phát,
  * dừng đúng góc khi tạm dừng. secondsPerTurn: thời gian một vòng.
@@ -55,16 +71,7 @@ fun VinylDisc(
     secondsPerTurn: Int = 10,
     showGrooves: Boolean = true,
 ) {
-    val angle = remember { Animatable(0f) }
-    LaunchedEffect(playing) {
-        if (playing) {
-            while (true) {
-                val start = angle.value % 360f
-                angle.snapTo(start)
-                angle.animateTo(start + 360f, tween(secondsPerTurn * 1000, easing = LinearEasing))
-            }
-        }
-    }
+    val angle = rememberSpin(playing, secondsPerTurn)
     var sizePx by remember { mutableStateOf(0) }
     val labelDp = with(LocalDensity.current) { (sizePx * 0.42f).toDp() }
 

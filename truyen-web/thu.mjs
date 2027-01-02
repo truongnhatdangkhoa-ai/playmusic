@@ -5,7 +5,10 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const root = path.join(path.dirname(new URL(import.meta.url).pathname), '../app/src/main/assets/truyen');
 const shots = process.env.SHOTS || ''; if (shots) fs.mkdirSync(shots, { recursive: true });
 const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.png': 'image/png', '.wasm': 'application/wasm' };
-const srv = http.createServer((q, s) => { const f = path.join(root, decodeURI(q.url.split('?')[0]).replace(/\/$/, '/index.html')); if (!fs.existsSync(f)) { s.writeHead(404); return s.end() } s.writeHead(200, { 'content-type': mime[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(s) }).listen(0);
+// như TruyenBridge: nen/... và phong/... lấy từ tài nguyên của app, theo bảng trong Scenes.kt
+const kt = fs.readFileSync(path.join(root, '../../java/com/playmusic/app/ui/theme/Scenes.kt'), 'utf8');
+const sceneFile = u => { const n = path.basename(u).replace(/\.\w+$/, ''), m = kt.match(new RegExp(`"${n}" to R\\.font\\.(\\w+)`)); return path.join(root, '../../res', u.startsWith('/nen/') ? `drawable-nodpi/nen_${n}.webp` : `font/${m ? m[1] : 'khong-co'}.ttf`) };
+const srv = http.createServer((q, s) => { const u = decodeURI(q.url.split('?')[0]).replace(/\/$/, '/index.html'); const f = /^\/(nen|phong)\//.test(u) ? sceneFile(u) : path.join(root, u); if (!fs.existsSync(f)) { s.writeHead(404); return s.end() } s.writeHead(200, { 'content-type': mime[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(s) }).listen(0);
 const b = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'truyen-')), { viewport: { width: 412, height: 820 }, deviceScaleFactor: 2 }); const ctx = b;  // lưu đĩa như WebView thật
 const errs = [];
 async function open() {
@@ -56,6 +59,18 @@ await p.evaluate(() => KY.lib()); await p.click('.kb:nth-child(3) [data-kmenu]')
 await p.click('#kSet'); await p.setInputFiles('#bkFile', { name: 'cu.dtbak', mimeType: 'application/octet-stream', buffer: bak }); await wait(p, () => __books.length === 3 && __last === __books[2].id);
 await p.evaluate(() => KY.play()); await wait(p, () => __st.playing && __st.cur.ch === 2 && __say.at(-1).startsWith('Đây là câu')); ok('khôi phục file .dtbak: đủ truyện, đúng chỗ đang đọc'); await p.evaluate(() => { KY.pause(); KY.lib() });
 await p.click('[data-open="meo"]'); await p.waitForTimeout(200); await p.emulateMedia({ colorScheme: 'light' }); await p.evaluate(() => KY.look({ dark: false, bg: '#fcf9ff', ink: '#17151f', mut: '#5e5c6e', card: '#f8f2ff', line: '#e0d0f0' })); await shot(p, 'sang');
+// 10 phong cách có hình nền: màu, font, dải hình đầu trang; chọn nền Giấy thì thôi theo app
+for (const b of kt.split('AppStyle("').slice(1)) {
+  const hx = x => '#' + x.slice(4).toLowerCase(), cs = b.match(/0xFF[0-9A-F]{6}/g).map(hx), g = k => (b.match(new RegExp(k + ' = c\\(0x(\\w{8})')) || [])[1], key = b.match(/Scene\("(\w+)"/)[1], light = /Scene\("\w+", true/.test(b);
+  await p.evaluate(v => KY.look(v), { dark: !light, bg: '#' + b.split('\n')[1].match(/c\(0x\w{8}\)|Color\.White/g)[3].replace('Color.White', 'c(0xFFFFFFFF)').slice(6, 12), ink: light ? '#1d2827' : '#ffffff', mut: '#888888', card: '#8884', line: '#8888',
+    scene: { img: key, top: 0, deep: '#' + g('bar').slice(2), ondeep: g('onBar') ? '#' + g('onBar').slice(2) : '#ffffff', acc: cs[0], onacc: '#111111', accd: cs[0], hl: '#' + g('mark').slice(2), pill: '#ffffffc0', head: b.match(/headFile = "([\w-]+)"/)[1], body: b.match(/bodyFile = "([\w-]+)"/)[1] } });
+  await p.evaluate(() => document.fonts.ready);
+  const r = await p.evaluate(async k => { const f = [...document.fonts].filter(x => /^k(Head|Body)$/.test(x.family)).map(x => x.status); const i = new Image(); i.src = 'nen/' + k + '.webp'; await i.decode(); return [f.length === 2 && f.every(x => x === 'loaded'), i.width, __st.scene, getComputedStyle(document.querySelector('#reader .top')).backgroundImage.includes('nen/' + k)] }, key);
+  assert.deepEqual(r, [true, 1080, true, true], key + JSON.stringify(r)); await shot(p, 'phong-cach-' + key);
+}
+await p.click('#openSet'); await p.click('[data-th="paper"]'); assert.deepEqual(await p.evaluate(() => [__st.scene, getComputedStyle(document.querySelector('#reader .top')).backgroundImage]), [false, 'none']);
+await p.click('[data-th="auto"]'); assert(await p.evaluate(() => __st.scene)); await p.evaluate(() => KY.back());
+await p.evaluate(() => KY.look({ dark: false, bg: '#fcf9ff', ink: '#17151f', mut: '#5e5c6e', card: '#f8f2ff', line: '#e0d0f0' })); assert(!(await p.evaluate(() => __st.scene))); ok('phong cách có hình nền: đủ font và hình, nền Giấy vẫn chọn riêng được, về màu thường được');
 // giọng Piper: bộ đọc của máy hỏng lúc mở, hoặc hỏng lúc tạo tiếng, thì tự đọc bằng bộ dự phòng trong trang
 const voice = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../app-doc-truyen/voices/ngochuyennew.onnx');
 if (fs.existsSync(voice)) {

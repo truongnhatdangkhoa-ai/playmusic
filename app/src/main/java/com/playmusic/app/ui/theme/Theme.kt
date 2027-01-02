@@ -41,6 +41,10 @@ data class AppStyle(
     val bg: Color, val surface: Color, val card: Color, val textSub: Color,
     val corner: Int = 16, val font: FontFamily = FontFamily.Default,
     val onPrimary: Color = Color.White,
+    /** font riêng cho tên màn hình, tên bài; bỏ trống là dùng chung font */
+    val head: FontFamily = font,
+    /** có giá trị là phong cách có hình nền, nền tối hay sáng cố định theo hình */
+    val scene: Scene? = null,
 )
 
 val AppStyles = listOf(
@@ -68,7 +72,7 @@ val AppStyles = listOf(
     AppStyle("sakura", "Hoa anh đào", "Hồng phấn và tím nhạt, bo tròn lớn",
         Color(0xFFFF8FB1), Color(0xFFC38FFF), Color(0xFFFF5C8A),
         Color(0xFF1A1418), Color(0xFF261D23), Color(0xFF33272F), Color(0xFFC4AEBB), corner = 28, onPrimary = Color(0xFF3A0016)),
-)
+) + SceneStyles
 
 /** Phong cách đang dùng (đổi ở Cài đặt, áp dụng ngay cho toàn app) */
 object AppTheme {
@@ -98,6 +102,27 @@ val PanelHi: Color get() = PmDarkCard
 /** Gradient nhấn theo hai màu của phong cách */
 val AccentBrush: Brush get() = Brush.linearGradient(listOf(PmSecondary, PmPrimary))
 val WarmBrush: Brush get() = AccentBrush
+
+/** Bảng màu của phong cách có hình nền: lấy thẳng từ bảng màu, không suy từ bản tối */
+private fun sceneColors(st: AppStyle, sc: Scene): androidx.compose.material3.ColorScheme {
+    val base = if (sc.light) lightColorScheme() else darkColorScheme()
+    return base.copy(
+        primary = st.primary, onPrimary = st.onPrimary,
+        primaryContainer = lerp(st.bg, st.primary, 0.25f), onPrimaryContainer = sc.ink,
+        secondary = st.secondary, onSecondary = st.onPrimary,
+        secondaryContainer = lerp(st.card, st.primary, 0.22f), onSecondaryContainer = sc.ink,
+        tertiary = st.heart,
+        background = st.bg, onBackground = sc.ink,
+        surface = st.surface, onSurface = sc.ink,
+        surfaceVariant = st.card, onSurfaceVariant = st.textSub,
+        surfaceContainerLowest = st.surface, surfaceContainerLow = st.surface,
+        surfaceContainer = st.surface, surfaceContainerHigh = st.card,
+        surfaceContainerHighest = lerp(st.card, sc.ink, 0.06f),
+        surfaceTint = st.primary,
+        outline = lerp(st.card, sc.ink, 0.3f), outlineVariant = lerp(st.card, sc.ink, 0.12f),
+        error = if (sc.light) Color(0xFFB3261E) else Color(0xFFFF8A94),
+    )
+}
 
 private fun darkColors(st: AppStyle) = darkColorScheme(
     primary = st.primary,
@@ -149,14 +174,14 @@ private fun lightColors(st: AppStyle): androidx.compose.material3.ColorScheme {
     )
 }
 
-private fun typographyFor(f: FontFamily) = Typography().let { t ->
+private fun typographyFor(f: FontFamily, h: FontFamily) = Typography().let { t ->
     fun TextStyle.f() = copy(fontFamily = f)
     t.copy(
         displayLarge = t.displayLarge.f(), displayMedium = t.displayMedium.f(), displaySmall = t.displaySmall.f(),
         headlineLarge = t.headlineLarge.f(),
-        headlineMedium = t.headlineMedium.copy(fontWeight = FontWeight.Bold, fontSize = 28.sp, fontFamily = f),
-        headlineSmall = t.headlineSmall.copy(fontWeight = FontWeight.Bold, fontFamily = f),
-        titleLarge = t.titleLarge.copy(fontWeight = FontWeight.Bold, fontFamily = f),
+        headlineMedium = t.headlineMedium.copy(fontWeight = FontWeight.Bold, fontSize = 28.sp, fontFamily = h),
+        headlineSmall = t.headlineSmall.copy(fontWeight = FontWeight.Bold, fontFamily = h),
+        titleLarge = t.titleLarge.copy(fontWeight = FontWeight.Bold, fontFamily = h),
         titleMedium = t.titleMedium.copy(fontWeight = FontWeight.SemiBold, fontFamily = f),
         titleSmall = t.titleSmall.f(),
         bodyLarge = t.bodyLarge.f(), bodyMedium = t.bodyMedium.f(), bodySmall = t.bodySmall.f(),
@@ -178,8 +203,8 @@ val LocalIsDark = staticCompositionLocalOf { true }
 @Composable
 fun PlayMusicTheme(dark: Boolean, content: @Composable () -> Unit) {
     val st = AppTheme.style
-    val colors = androidx.compose.runtime.remember(st, dark) { if (dark) darkColors(st) else lightColors(st) }
-    val typo = androidx.compose.runtime.remember(st.font) { typographyFor(st.font) }
+    val colors = androidx.compose.runtime.remember(st, dark) { if (st.scene != null) sceneColors(st, st.scene) else if (dark) darkColors(st) else lightColors(st) }
+    val typo = androidx.compose.runtime.remember(st.font, st.head) { typographyFor(st.font, st.head) }
     val shapes = androidx.compose.runtime.remember(st.corner) { shapesFor(st.corner) }
     androidx.compose.runtime.CompositionLocalProvider(LocalIsDark provides dark) {
         MaterialTheme(colorScheme = colors, typography = typo, shapes = shapes, content = content)

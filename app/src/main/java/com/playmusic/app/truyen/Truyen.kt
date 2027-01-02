@@ -60,6 +60,8 @@ object Truyen {
     /** đang xem trang đọc (không phải tủ truyện) */
     var readerOpen by mutableStateOf(false)
         private set
+    /** trang đang theo phong cách của app (người đọc không chọn nền Sáng, Giấy, Tối riêng) */
+    var pageScene by mutableStateOf(false)
     var pageColor by mutableStateOf<Int?>(null)
         private set
     /** truyện đang nghe hoặc nghe gần nhất */
@@ -135,10 +137,21 @@ object Truyen {
             val name = (u.path ?: "/").trimStart('/').ifEmpty { "index.html" }
             val head = mapOf("Cache-Control" to "no-cache")
             return try {
-                WebResourceResponse(mime(name), if (name.endsWith(".html") || name.endsWith(".js")) "utf-8" else null, 200, "OK", head, app.assets.open("truyen/$name"))
+                WebResourceResponse(mime(name), if (name.endsWith(".html") || name.endsWith(".js")) "utf-8" else null, 200, "OK", head, open(name))
             } catch (_: java.io.IOException) {
                 WebResourceResponse("text/plain", "utf-8", 404, "Not Found", head, java.io.ByteArrayInputStream(ByteArray(0)))
             }
+        }
+
+        /** phong/... và nen/... là font và hình nền của phong cách, nằm trong tài nguyên của app */
+        private fun open(name: String): java.io.InputStream {
+            val key = name.substringAfter('/').substringBeforeLast('.')
+            val res = when {
+                name.startsWith("phong/") -> com.playmusic.app.ui.theme.SceneFonts[key]
+                name.startsWith("nen/") -> com.playmusic.app.ui.theme.SceneStyles.firstOrNull { it.scene?.key == key }?.scene?.bg
+                else -> return app.assets.open("truyen/$name")
+            } ?: throw java.io.FileNotFoundException(name)
+            return app.resources.openRawResource(res)
         }
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -164,7 +177,7 @@ object Truyen {
         private set
 
     private fun mime(n: String) = when (n.substringAfterLast('.')) {
-        "html" -> "text/html"; "js" -> "text/javascript"; "wasm" -> "application/wasm"; "png" -> "image/png"; else -> "application/octet-stream"
+        "html" -> "text/html"; "js" -> "text/javascript"; "wasm" -> "application/wasm"; "png" -> "image/png"; "webp" -> "image/webp"; "ttf" -> "font/ttf"; else -> "application/octet-stream"
     }
 
     // ---------- chọn file truyện ----------
@@ -248,6 +261,7 @@ object Truyen {
     internal fun onState(j: String) {
         val o = JSONObject(j)
         readerOpen = o.optBoolean("reader")
+        pageScene = o.optBoolean("scene")
         pageColor = Regex("""rgba?\((\d+), (\d+), (\d+)""").find(o.optString("bg"))?.destructured?.let { (r, g, b) -> android.graphics.Color.rgb(r.toInt(), g.toInt(), b.toInt()) }
         o.optJSONObject("cur")?.let { c ->
             val b = book(c)
